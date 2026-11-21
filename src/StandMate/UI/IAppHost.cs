@@ -23,5 +23,8 @@ namespace StandMate.UI
 
         /// <summary>"Check for updates" state, shared so it survives the settings window being closed.</summary>
         UpdateController Updater { get; }
+
+        /// <summary>The desk height sensor: live readings, and asking for them while a window shows them.</summary>
+        SensorController Sensor { get; }
     }
 }

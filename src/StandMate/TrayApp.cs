@@ -30,6 +30,7 @@ namespace StandMate
         private readonly Control _invoker;
         private readonly RegisteredWaitHandle _showWait;
         private readonly UpdateController _updates;
+        private readonly SensorController _sensor;
 
         private List<Mate> _mates = new List<Mate>();
         private ReminderPopup _popup;
@@ -91,6 +92,9 @@ namespace StandMate
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
             _updates = new UpdateController(Post, InstallUpdate);
+            _sensor = new SensorController(Post, _settings);
+            _sensor.PositionChanged += OnDeskPosition;
+            UpdateSensorDemand();
 
             _tray.Visible = true;
             bool reopenSettings = false;
@@ -294,7 +298,9 @@ namespace StandMate
                 default:
                     popup = new ReminderPopup(PopupKind.Reminder, MateCue(_engine.NextPhase), _settings)
                     {
-                        Hint = "Click once you've switched  ·  right-click to snooze or skip",
+                        Hint = DeskConfirms
+                            ? $"{(_engine.NextPhase == Phase.Stand ? "Raise" : "Lower")} the desk, or click once you've switched  ·  right-click to snooze or skip"
+                            : "Click once you've switched  ·  right-click to snooze or skip",
                         MenuItems = new (string, Action)[]
                         {
                             ("Snooze 5 min", () => Snooze(5)),
@@ -306,6 +312,8 @@ namespace StandMate
                     break;
             }
             ShowPopup(popup);
+            // The desk may already be where the reminder wants it (it settled while nothing was acting on it).
+            if (_sensor.Position is Phase at) Post(() => OnDeskPosition(at));
         }
 
         private void Snooze(int minutes) => Do((e, now) => e.Snooze(TimeSpan.FromMinutes(minutes), now));
@@ -320,9 +328,11 @@ namespace StandMate
             {
                 if (_popup == popup) _popup = null;
                 onClosed?.Invoke();
+                UpdateSensorDemand();
                 TrimSoon();
             };
             popup.Show();
+            UpdateSensorDemand();
         }
 
         private void ClosePopup()
@@ -330,6 +340,46 @@ namespace StandMate
             var p = _popup;
             _popup = null;
             if (p != null && !p.IsDisposed) p.Close();
+            UpdateSensorDemand();
+        }
+
+        // ---------------- desk height sensor ----------------
+
+        /// <summary>The sensor is on and reminders are confirmed by the desk's height.</summary>
+        private bool DeskConfirms => _settings.Sensor && _settings.SensorAutoDismiss;
+
+        /// <summary>Reads the sensor always, or only while a reminder is up, per the settings.</summary>
+        private void UpdateSensorDemand()
+        {
+            if (_sensor == null) return;
+            _sensor.AppWants = _settings.Sensor && (_settings.SensorAlways || ReminderShowing);
+        }
+
+        /// <summary>
+        /// The desk settled at a sitting or standing height. A reminder asking for exactly that is confirmed. With
+        /// "always reads height", moving the desk while the timer runs switches to that phase.
+        /// </summary>
+        private void OnDeskPosition(Phase at)
+        {
+            if (!_settings.Sensor || _sensor.Calibrating) return;
+            switch (_engine.State)
+            {
+                case RunState.Due:
+                {
+                    if (!_settings.SensorAutoDismiss) return;
+                    bool done = _engine.Reminder == Reminder.Switch
+                        ? at == _engine.NextPhase
+                        // "Break's over" where the break replaced a switch: the desk at the new height means you're back.
+                        : _engine.Reminder == Reminder.BreakEnd && _engine.PhaseAfterBreak != _engine.Phase && at == _engine.PhaseAfterBreak;
+                    if (!done) return;
+                    ClosePopup();
+                    Do((e, now) => e.Acknowledge(now));
+                    break;
+                }
+                case RunState.Running when _settings.SensorAlways && at != _engine.Phase:
+                    SwitchNow(at);
+                    break;
+            }
         }
 
         private bool ReminderShowing => _popup != null && !_popup.IsDisposed && _popup.Kind == PopupKind.Reminder;
@@ -438,6 +488,8 @@ namespace StandMate
             _menu.Items.Clear();
 
             _menu.Items.Add(new ToolStripMenuItem(StatusText()) { Enabled = false });
+            if (_settings.Sensor && _sensor.Height is double h)
+                _menu.Items.Add(new ToolStripMenuItem($"Desk at {DeskFormat.Cm(h)}") { Enabled = false });
             string nextBreak = NextBreakText();
             if (nextBreak != null) _menu.Items.Add(new ToolStripMenuItem(nextBreak) { Enabled = false });
             _menu.Items.Add(new ToolStripSeparator());
@@ -534,6 +586,7 @@ namespace StandMate
             _settings.Save();
             ClosePopup();
             _settingsForm?.Close();
+            _sensor.Dispose();
             _tray.Visible = false;
             ExitThread();
         }
@@ -564,6 +617,7 @@ namespace StandMate
 
         public Settings Settings => _settings;
         public UpdateController Updater => _updates;
+        public SensorController Sensor => _sensor;
         public IReadOnlyList<Mate> Mates => _mates;
         public Mate ActiveMate => _mates.FirstOrDefault(m => m.Id == _settings.MateId) ?? _mates.FirstOrDefault();
 
@@ -573,6 +627,8 @@ namespace StandMate
             if (_settings.ThemeId != Theme.Current.Id) ApplyTheme();
             ApplyAwaySettings();
             ApplyBreakSettings();
+            _sensor.SettingsChanged();
+            UpdateSensorDemand();
             if (scheduleChanged) Do((e, now) => e.SetMode(ModeFactory.Create(_settings), now));
             else Evaluate();
             _saveTimer.Stop();
@@ -645,6 +701,7 @@ namespace StandMate
             {
                 SystemEvents.PowerModeChanged -= OnPowerModeChanged;
                 _showWait.Unregister(null);
+                _sensor.Dispose();
                 _timer.Dispose();
                 _saveTimer.Dispose();
                 _trimTimer.Dispose();

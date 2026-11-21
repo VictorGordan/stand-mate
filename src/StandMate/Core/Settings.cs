@@ -37,6 +37,12 @@ namespace StandMate.Core
         public const int MaxSize = 48;
     }
 
+    public static class SensorRange
+    {
+        public const int MinMm = 300;   // the settings' sitting/standing ranges stay within these
+        public const int MaxMm = 2000;
+    }
+
     public static class Anchors
     {
         public const string Custom = "Custom";
@@ -98,6 +104,19 @@ namespace StandMate.Core
         // "waitFullscreen", default on) so the old saved default doesn't carry over; the old key is ignored.
         [DataMember(Name = "holdForFullscreen")] public bool WaitForFullscreen;
 
+        // Desk height sensor (hardware/desk-height), off by default. Heights are in mm, as the desk's display shows them.
+        [DataMember(Name = "sensor")] public bool Sensor;
+        [DataMember(Name = "sensorPort")] public string SensorPort;            // e.g. "COM8"; null/empty = find it
+        [DataMember(Name = "sensorAlways")] public bool SensorAlways;          // false: only while a reminder is up
+        [DataMember(Name = "sensorAutoDismiss")] public bool SensorAutoDismiss; // the desk's height confirms reminders
+        [DataMember(Name = "sitMinMm")] public int SitMinMm;
+        [DataMember(Name = "sitMaxMm")] public int SitMaxMm;
+        [DataMember(Name = "standMinMm")] public int StandMinMm;
+        [DataMember(Name = "standMaxMm")] public int StandMaxMm;
+        [DataMember(Name = "sensorScale")] public double SensorScale;          // height = scale × reading + offset
+        [DataMember(Name = "sensorOffsetMm")] public double SensorOffsetMm;
+        [DataMember(Name = "sensorCalibrated")] public bool SensorCalibrated;
+
         // Look
         [DataMember(Name = "theme")] public string ThemeId;
 
@@ -131,6 +150,9 @@ namespace StandMate.Core
             Volume = 70;
             RepeatSound = false;
             WaitForFullscreen = false;
+            Sensor = false; SensorPort = null; SensorAlways = false; SensorAutoDismiss = true;
+            SitMinMm = 600; SitMaxMm = 900; StandMinMm = 1000; StandMaxMm = 1350;
+            SensorScale = 1; SensorOffsetMm = 0; SensorCalibrated = false;
             ThemeId = ThemeIds.Sakura;
             MatesSeeded = false;
             SeededMates = null;
@@ -161,6 +183,17 @@ namespace StandMate.Core
             if (string.IsNullOrWhiteSpace(PopupFont)) PopupFont = PopupText.DefaultFont;
             PopupTextSize = Clamp(PopupTextSize, PopupText.MinSize, PopupText.MaxSize);
             if (Array.IndexOf(ThemeIds.All, ThemeId) < 0) ThemeId = ThemeIds.Sakura;
+            if (string.IsNullOrWhiteSpace(SensorPort)) SensorPort = null;
+            // Sitting below standing, the ranges not overlapping.
+            SitMinMm = Clamp(SitMinMm, SensorRange.MinMm, SensorRange.MaxMm - 30);
+            SitMaxMm = Clamp(SitMaxMm, SitMinMm, SensorRange.MaxMm - 20);
+            StandMinMm = Clamp(StandMinMm, SitMaxMm + 10, SensorRange.MaxMm - 10);
+            StandMaxMm = Clamp(StandMaxMm, StandMinMm, SensorRange.MaxMm);
+            if (double.IsNaN(SensorScale) || SensorScale < DeskCalibration.MinScale || SensorScale > DeskCalibration.MaxScale ||
+                double.IsNaN(SensorOffsetMm) || Math.Abs(SensorOffsetMm) > 3000)
+            {
+                SensorScale = 1; SensorOffsetMm = 0; SensorCalibrated = false;
+            }
             if (Mode != ModeIds.Fixed && Mode != ModeIds.Sequence && Mode != ModeIds.Clock &&
                 Mode != ModeIds.Progressive && Mode != ModeIds.Random) Mode = ModeIds.Fixed;
             if (Mode == ModeIds.Sequence && !SequenceParser.TryParse(Sequence, out _, out _)) Mode = ModeIds.Fixed;

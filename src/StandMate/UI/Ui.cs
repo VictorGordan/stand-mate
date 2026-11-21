@@ -162,9 +162,10 @@ namespace StandMate.UI
             return c;
         }
 
-        public NumberBox Number(int min, int max, int value, int step, string suffix, Action<int> onChange)
+        /// <param name="decimals">Shows value / 10^decimals, e.g. 724 with 1 decimal and " cm" reads "72.4 cm".</param>
+        public NumberBox Number(int min, int max, int value, int step, string suffix, Action<int> onChange, int decimals = 0)
         {
-            var n = new NumberBox(this, min, max, value, step, suffix);
+            var n = new NumberBox(this, min, max, value, step, suffix, decimals);
             if (onChange != null) n.ValueChanged += onChange;
             return n;
         }
@@ -359,14 +360,15 @@ namespace StandMate.UI
         public int Maximum { get; }
         public int Step { get; }
         public string Suffix { get; }
+        public int Decimals { get; }
         public event Action<int> ValueChanged;
 
-        public NumberBox(Ui ui, int min, int max, int value, int step = 1, string suffix = "")
+        public NumberBox(Ui ui, int min, int max, int value, int step = 1, string suffix = "", int decimals = 0)
         {
-            Minimum = min; Maximum = max; Step = step; Suffix = suffix ?? "";
+            Minimum = min; Maximum = max; Step = step; Suffix = suffix ?? ""; Decimals = Math.Max(0, decimals);
             BackColor = Theme.Control;
             Margin = ui.P(0, 2, 6, 2);
-            Size = ui.S(Suffix.Length > 0 ? 112 : 88, 26);
+            Size = ui.S(Suffix.Length > 0 ? (Decimals > 0 ? 126 : 112) : 88, 26);
 
             _minus = MakeButton(ui, "−", () => Value -= Step);
             _plus = MakeButton(ui, "+", () => Value += Step);
@@ -455,12 +457,24 @@ namespace StandMate.UI
 
         private void Commit()
         {
+            if (Decimals > 0)
+            {
+                // Either decimal separator works ("72.4" or "72,4").
+                string num = new string(Array.FindAll(_text.Text.ToCharArray(), ch => char.IsDigit(ch) || ch == '.' || ch == ',')).Replace(',', '.');
+                if (double.TryParse(num, System.Globalization.NumberStyles.AllowDecimalPoint,
+                        System.Globalization.CultureInfo.InvariantCulture, out double d))
+                    Value = (int)Math.Round(d * Math.Pow(10, Decimals));
+                else ShowValue();
+                return;
+            }
             string digits = new string(Array.FindAll(_text.Text.ToCharArray(), char.IsDigit));
             if (digits.Length > 0 && int.TryParse(digits, out int v)) Value = v;
             else ShowValue();
         }
 
-        private void ShowValue() => _text.Text = _value + Suffix;
+        private void ShowValue() => _text.Text = (Decimals == 0
+            ? _value.ToString()
+            : (_value / Math.Pow(10, Decimals)).ToString("F" + Decimals, System.Globalization.CultureInfo.CurrentCulture)) + Suffix;
 
         private int Clamp(int v) => v < Minimum ? Minimum : v > Maximum ? Maximum : v;
     }

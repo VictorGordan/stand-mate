@@ -19,7 +19,7 @@ namespace StandMate.UI
     {
         private const int FieldWidth = 92;
         private const int ContentWidth = 470;
-        private static readonly string[] Pages = { "Schedule", "Breaks", "Mates", "Popup", "Theme", "General" };
+        private static readonly string[] Pages = { "Schedule", "Breaks", "Mates", "Popup", "Sensor", "Theme", "General" };
 
         private readonly IAppHost _host;
         private readonly Timer _statusTimer;
@@ -159,6 +159,7 @@ namespace StandMate.UI
                 case "Breaks": body = BuildBreaks(); break;
                 case "Mates": body = BuildMates(); break;
                 case "Popup": body = BuildPopup(); break;
+                case "Sensor": body = BuildSensor(); break;
                 case "Theme": body = BuildTheme(); break;
                 case "General": body = BuildGeneral(); break;
                 default: body = BuildSchedule(); break;
@@ -838,6 +839,149 @@ namespace StandMate.UI
                 BeginInvoke(new Action(() => { if (!IsDisposed) RefreshPage(); }));
             });
             return _ui.Row(Field("Text"), combo, size, reset);
+        }
+
+        private Control BuildSensor()
+        {
+            var s = _host.Settings;
+            var sensor = _host.Sensor;
+            var col = Page("Sensor", "A desk height sensor on USB lets StandMate see whether your desk is at sitting or standing height.");
+
+            var detail = _ui.Column();
+            detail.Visible = s.Sensor;
+            IDisposable watch = null;
+            void Watch(bool on)
+            {
+                if (on && watch == null) watch = sensor.Watch();
+                else if (!on && watch != null) { watch.Dispose(); watch = null; }
+            }
+            col.Controls.Add(_ui.Row(Field("Sensor"), _ui.Check("Use a desk height sensor", s.Sensor, v =>
+            {
+                s.Sensor = v;
+                detail.Visible = v;
+                _host.SettingsChanged(false);
+                Watch(v);
+            })));
+            col.Controls.Add(detail);
+
+            // Live: what the sensor says right now.
+            var status = _ui.Label("");
+            status.MaximumSize = new Size(_ui.S(ContentWidth - FieldWidth), 0);
+            var gauge = new DeskGauge(_ui, s, ContentWidth - FieldWidth - 10);
+            detail.Controls.Add(_ui.Row(Field("Now"), status));
+            detail.Controls.Add(Indent(gauge));
+
+            // Port: found automatically (the ESP32 board), or picked.
+            var port = _ui.Combo(240);
+            var ports = new List<string>();
+            bool filling = false;
+            void FillPorts()
+            {
+                filling = true;
+                port.BeginUpdate();
+                port.Items.Clear();
+                ports.Clear();
+                port.Items.Add("Find it automatically");
+                foreach (var p in DeskSensor.ListPorts())
+                {
+                    ports.Add(p.Port);
+                    port.Items.Add(p.Esp32 ? $"{p.Port} · ESP32 board" : p.Port);
+                }
+                if (s.SensorPort != null && !ports.Contains(s.SensorPort, StringComparer.OrdinalIgnoreCase))
+                {
+                    ports.Add(s.SensorPort);
+                    port.Items.Add($"{s.SensorPort} · not plugged in");
+                }
+                int i = s.SensorPort == null ? -1 : ports.FindIndex(p => string.Equals(p, s.SensorPort, StringComparison.OrdinalIgnoreCase));
+                port.SelectedIndex = i + 1;
+                port.EndUpdate();
+                filling = false;
+            }
+            FillPorts();
+            port.DropDown += (o, e) => FillPorts();
+            port.SelectedIndexChanged += (o, e) =>
+            {
+                if (filling) return;
+                s.SensorPort = port.SelectedIndex <= 0 ? null : ports[port.SelectedIndex - 1];
+                _host.SettingsChanged(false);
+            };
+            detail.Controls.Add(_ui.Row(Field("Port"), port));
+
+            // Ranges, in cm with one decimal (stored in mm).
+            NumberBox sitLo = null, sitHi = null, standLo = null, standHi = null;
+            void Ranges(Action set)
+            {
+                set();
+                _host.SettingsChanged(false); // clamps them so they don't overlap
+                sitLo.SetSilently(s.SitMinMm); sitHi.SetSilently(s.SitMaxMm);
+                standLo.SetSilently(s.StandMinMm); standHi.SetSilently(s.StandMaxMm);
+                gauge.Invalidate();
+            }
+            NumberBox Cm(int value, Action<int> set) =>
+                _ui.Number(SensorRange.MinMm, SensorRange.MaxMm, value, 10, " cm", v => Ranges(() => set(v)), decimals: 1);
+            sitLo = Cm(s.SitMinMm, v => s.SitMinMm = v);
+            sitHi = Cm(s.SitMaxMm, v => { s.SitMaxMm = v; if (s.SitMinMm > v) s.SitMinMm = v; });
+            standLo = Cm(s.StandMinMm, v => { s.StandMinMm = v; if (s.StandMaxMm < v) s.StandMaxMm = v; });
+            standHi = Cm(s.StandMaxMm, v => s.StandMaxMm = v);
+            detail.Controls.Add(_ui.Row(Field("Sitting"), sitLo, _ui.Label("to", muted: true), sitHi));
+            detail.Controls.Add(_ui.Row(Field("Standing"), standLo, _ui.Label("to", muted: true), standHi));
+            detail.Controls.Add(Indent(_ui.Paragraph(
+                "Heights as your desk's display shows them. Anything in between counts as neither, e.g. while the desk " +
+                "is moving. The desk has to stay in a range for a moment before it counts.", ContentWidth - FieldWidth, 8, _ui.Small)));
+
+            // Behaviour.
+            var hint = _ui.Paragraph("", ContentWidth - FieldWidth, 8, _ui.Small);
+            void Hint() => hint.Text =
+                (s.SensorAlways
+                    ? "StandMate follows your desk: raising or lowering it switches between sitting and standing, even " +
+                      "without a reminder, and restarts the countdown for that. "
+                    : "The sensor is only read while a reminder is on screen. ") +
+                (s.SensorAutoDismiss
+                    ? "A reminder goes away by itself once the desk reaches the height it asks for."
+                    : "Reminders stay until you click them, as without a sensor.");
+            var checks = _ui.Column();
+            checks.Controls.Add(_ui.Check("Sensor always reads height", s.SensorAlways, v =>
+            {
+                s.SensorAlways = v;
+                Hint();
+                _host.SettingsChanged(false);
+            }));
+            checks.Controls.Add(_ui.Check("Dismiss reminders automatically by the desk's height", s.SensorAutoDismiss, v =>
+            {
+                s.SensorAutoDismiss = v;
+                Hint();
+                _host.SettingsChanged(false);
+            }));
+            detail.Controls.Add(_ui.Row(Field("Behaviour"), checks));
+            Hint();
+            detail.Controls.Add(Indent(hint));
+
+            // Calibration.
+            var calibrated = _ui.Label(s.SensorCalibrated ? "Calibrated" : "Not calibrated yet", muted: true);
+            detail.Controls.Add(_ui.Row(Field("Calibration"), _ui.Button("Calibrate…", (o, e) =>
+            {
+                using (var f = new SensorCalibrationForm(_host, _ui.Scale))
+                    if (f.ShowDialog(this) == DialogResult.OK) RefreshPage();
+            }), calibrated));
+            detail.Controls.Add(Indent(_ui.Paragraph(
+                "Makes the heights here match your desk's display. Until then they're the sensor's own distance.",
+                ContentWidth - FieldWidth, 8, _ui.Small)));
+            detail.Controls.Add(Indent(_ui.Paragraph(
+                "The sensor is read over USB only: StandMate just listens to the board, and nothing leaves your PC.",
+                ContentWidth - FieldWidth, 0, _ui.Small)));
+
+            void Live()
+            {
+                if (status.IsDisposed) return;
+                status.Text = sensor.State == SensorState.Off ? "Starting…" : sensor.StatusText();
+                status.ForeColor = sensor.Raw.HasValue ? Theme.Text : Theme.Muted;
+                gauge.Show(sensor.Height, sensor.Steady);
+            }
+            sensor.Changed += Live;
+            col.Disposed += (o, e) => { sensor.Changed -= Live; Watch(false); };
+            if (s.Sensor) Watch(true);
+            Live();
+            return col;
         }
 
         private Control BuildTheme()
