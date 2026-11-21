@@ -73,6 +73,37 @@ namespace StandMate.Core
         }
     }
 
+    /// <summary>
+    /// Steadies the sensor's readings for display and for deciding sit/stand: the median of the last few readings,
+    /// and a dead band so changes of a millimetre or two don't make the number flicker. Real movement (more than
+    /// the dead band) comes through straight away.
+    /// </summary>
+    public sealed class DeskSmoother
+    {
+        private readonly List<int> _recent = new List<int>();
+
+        public int Window { get; set; } = 5;
+        public int DeadbandMm { get; set; } = 4;
+
+        /// <summary>The steadied distance in mm, or null before the first reading.</summary>
+        public double? Value { get; private set; }
+
+        public double Add(int rawMm)
+        {
+            _recent.Add(rawMm);
+            while (_recent.Count > Window) _recent.RemoveAt(0);
+            double median = DeskFormat.Median(_recent);
+            if (!Value.HasValue || Math.Abs(median - Value.Value) >= DeadbandMm) Value = median;
+            return Value.Value;
+        }
+
+        public void Reset()
+        {
+            _recent.Clear();
+            Value = null;
+        }
+    }
+
     /// <summary>Whether the desk is at a sitting or a standing height, once it has stayed there for a moment.</summary>
     public sealed class DeskPositionTracker
     {
@@ -122,7 +153,7 @@ namespace StandMate.Core
         public static string Cm(double mm) => (mm / 10).ToString("0.0", CultureInfo.CurrentCulture) + " cm";
 
         /// <summary>True when the last <paramref name="count"/> readings are within <paramref name="toleranceMm"/> of each other.</summary>
-        public static bool IsSteady(IReadOnlyList<int> recent, int count = 8, int toleranceMm = 8)
+        public static bool IsSteady(IReadOnlyList<int> recent, int count = 6, int toleranceMm = 10)
         {
             if (recent == null || recent.Count < count) return false;
             var last = recent.Skip(recent.Count - count).ToList();

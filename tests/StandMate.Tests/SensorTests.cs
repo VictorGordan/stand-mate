@@ -149,6 +149,34 @@ namespace StandMate.Tests
         }
 
         [Fact]
+        public void SmootherIgnoresSmallJitter()
+        {
+            var sm = new DeskSmoother { Window = 5, DeadbandMm = 4 };
+            sm.Add(700);
+            foreach (var mm in new[] { 702, 699, 701, 703, 698, 700, 702, 701 })
+                Assert.Equal(700, sm.Add(mm));
+        }
+
+        [Fact]
+        public void SmootherIgnoresASingleSpike()
+        {
+            var sm = new DeskSmoother { Window = 5, DeadbandMm = 4 };
+            foreach (var mm in new[] { 700, 700, 701, 700 }) sm.Add(mm);
+            Assert.Equal(700, sm.Add(760));
+            Assert.Equal(700, sm.Add(700));
+        }
+
+        [Fact]
+        public void SmootherFollowsRealMovement()
+        {
+            var sm = new DeskSmoother { Window = 5, DeadbandMm = 4 };
+            foreach (var mm in new[] { 700, 700, 700, 700, 700 }) sm.Add(mm);
+            double last = 0;
+            foreach (var mm in new[] { 730, 760, 790, 820, 850, 850, 850 }) last = sm.Add(mm);
+            Assert.Equal(850, last);
+        }
+
+        [Fact]
         public void SteadyMeansTheLastReadingsAgree()
         {
             Assert.True(DeskFormat.IsSteady(new[] { 900, 1000, 1001, 1002, 1000, 999, 1003, 1001, 1000 }));

@@ -1,8 +1,8 @@
 // Desk height sensor: Seeed XIAO ESP32-C3 + VL53L1X time-of-flight sensor.
 //
 // Prints the distance the sensor measures, in millimetres, over the USB serial port (COMx on Windows), one line
-// about 10 times a second:
-//   1043          a reading (median of the last 5 valid measurements)
+// 5 times a second:
+//   1043          a reading (trimmed mean of the last 9 valid measurements, see below)
 //   # ...         status/diagnostic lines; anything starting with '#' is not a reading
 //
 // Wiring: sensor VIN -> 3V3, GND -> GND, SDA -> D4, SCL -> D5. XSHUT and GPIO1 are left unconnected.
@@ -13,9 +13,11 @@
 #include <Wire.h>
 #include <VL53L1X.h>
 
-static const uint32_t PERIOD_MS = 100;   // one measurement every 100 ms
-static const uint32_t BUDGET_US = 50000; // 50 ms of measuring per reading: steadier than the minimum
-static const int WINDOW = 5;             // readings are the median of this many valid measurements
+// Steadiness over speed: a desk moves slowly, so each measurement can take its time.
+static const uint32_t BUDGET_US = 150000; // 150 ms of measuring per reading (the longer, the less noise)
+static const uint32_t PERIOD_MS = 200;    // a bit more than the budget, or the sensor skips every other one
+static const int WINDOW = 9;              // the last 9 measurements (about 1.8 s)...
+static const int TRIM = 2;                // ...minus the 2 highest and 2 lowest, averaged
 
 VL53L1X sensor;
 bool sensorOk = false;
@@ -26,19 +28,27 @@ uint32_t lastStatusMs = 0;
 bool startSensor() {
   sensor.setTimeout(500);
   if (!sensor.init()) return false;           // also checks the chip's model ID, so a VL53L0X fails here
-  sensor.setDistanceMode(VL53L1X::Long);      // up to ~4 m; a desk is 0.65-1.25 m
+  // Medium: up to ~3 m, and less noisy than Long at desk distances (0.6-1.3 m). Short only reaches ~1.3 m.
+  sensor.setDistanceMode(VL53L1X::Medium);
   sensor.setMeasurementTimingBudget(BUDGET_US);
   sensor.startContinuous(PERIOD_MS);
   filled = next = 0;
   return true;
 }
 
-uint16_t median() {
+// Trimmed mean: sort, drop the outliers at both ends, average the rest. Steadier than a median (which jumps
+// between neighbouring values) and still ignores the odd wild measurement. While the window is still filling,
+// it's the median.
+uint16_t smoothed() {
   uint16_t s[WINDOW];
   for (int i = 0; i < filled; i++) s[i] = window[i];
-  for (int i = 1; i < filled; i++)            // insertion sort, at most 5 values
+  for (int i = 1; i < filled; i++)            // insertion sort, at most 9 values
     for (int j = i; j > 0 && s[j - 1] > s[j]; j--) { uint16_t t = s[j]; s[j] = s[j - 1]; s[j - 1] = t; }
-  return s[filled / 2];
+  if (filled < WINDOW) return s[filled / 2];
+  uint32_t sum = 0;
+  for (int i = TRIM; i < WINDOW - TRIM; i++) sum += s[i];
+  int n = WINDOW - 2 * TRIM;
+  return (sum + n / 2) / n;                   // rounded
 }
 
 void setup() {
@@ -46,7 +56,7 @@ void setup() {
   Wire.begin();                               // D4 = SDA, D5 = SCL on the XIAO ESP32-C3
   Wire.setClock(400000);
   delay(200);
-  Serial.println("# desk-height 1");
+  Serial.println("# desk-height 2");
 }
 
 void loop() {
@@ -79,5 +89,5 @@ void loop() {
   window[next] = mm;
   next = (next + 1) % WINDOW;
   if (filled < WINDOW) filled++;
-  Serial.println(median());
+  Serial.println(smoothed());
 }

@@ -19,6 +19,7 @@ namespace StandMate
         private readonly DeskSensor _reader;
         private readonly DeskPositionTracker _tracker = new DeskPositionTracker();
         private readonly List<int> _recent = new List<int>();
+        private readonly DeskSmoother _smoother = new DeskSmoother();
         private bool _appWants;
         private int _watchers;
 
@@ -45,10 +46,10 @@ namespace StandMate
         public SensorState State { get; private set; } = SensorState.Off;
         public string Port { get; private set; }
 
-        /// <summary>The latest distance from the sensor in mm (median-filtered by the board), or null.</summary>
-        public int? Raw { get; private set; }
+        /// <summary>The sensor's distance in mm, steadied (see <see cref="DeskSmoother"/>), or null.</summary>
+        public double? Raw => _smoother.Value;
 
-        /// <summary>The recent raw readings, oldest first (about 1 s worth).</summary>
+        /// <summary>The recent readings as the board sent them, oldest first (about 2 s worth).</summary>
         public IReadOnlyList<int> Recent => _recent;
 
         /// <summary>The desk height as its display would show it, in mm, or null.</summary>
@@ -129,7 +130,7 @@ namespace StandMate
 
         private void OnReading(int mm)
         {
-            Raw = mm;
+            _smoother.Add(mm);
             _recent.Add(mm);
             if (_recent.Count > RecentCount) _recent.RemoveAt(0);
             bool moved = _tracker.Add(Height.Value, DateTime.UtcNow, _settings);
@@ -139,7 +140,7 @@ namespace StandMate
 
         private void ClearReadings()
         {
-            Raw = null;
+            _smoother.Reset();
             _recent.Clear();
             _tracker.Reset();
         }

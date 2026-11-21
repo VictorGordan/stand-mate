@@ -24,14 +24,13 @@ namespace StandMate.UI
 
         private readonly Label _big, _state, _stepTitle, _stepText, _error;
         private readonly DeskGauge _gauge;
-        private readonly NumberBox _desk;
+        private readonly TextBox _desk;  // only ever changed by the user: the sensor never fills it in
         private readonly Button _use, _skip, _save, _restart;
-        private readonly FlowLayoutPanel _deskRow;
+        private readonly FlowLayoutPanel _deskRow, _deskHint;
 
         private int _step;              // 1: low height, 2: high height, 3: check and save
         private DeskCalibration _cal;   // what the live number uses
         private double _raw1, _height1;
-        private bool _edited;           // the user changed the "desk shows" number: stop filling it in
 
         public SensorCalibrationForm(IAppHost host, float scale)
         {
@@ -72,13 +71,17 @@ namespace StandMate.UI
             col.Controls.Add(_stepTitle);
             col.Controls.Add(_stepText);
 
-            _desk = _ui.Number(SensorRange.MinMm, SensorRange.MaxMm, 750, 1, " cm", v => _edited = true, decimals: 1);
+            _desk = _ui.TextBox("", 80);
+            _desk.TextAlign = HorizontalAlignment.Center;
+            var cm = _ui.Label("cm", muted: true);
             _use = _ui.Button("Use this height", (o, e) => UseThisHeight(), accent: true);
+            _use.Margin = _ui.P(10, 0, 6, 0);
             _skip = _ui.Button("Skip: one height is enough", (o, e) => Finish(_cal));
-            _deskRow = _ui.Row(_ui.Field("Desk shows", 92), _desk, _use, _skip);
+            _deskRow = _ui.Row(_ui.Field("Desk shows", 92), _desk, cm, _use, _skip);
             col.Controls.Add(_deskRow);
-            col.Controls.Add(_ui.Paragraph("Use − and + (or the mouse wheel, or type) until it says what your desk's display " +
-                                           "says. Steps are 0.1 cm.", ColumnWidth, 4, _ui.Small));
+            _deskHint = _ui.Row(_ui.Paragraph("Type the height on your desk's display, e.g. 72.4, then press Enter or " +
+                                              "Use this height.", ColumnWidth, 4, _ui.Small));
+            col.Controls.Add(_deskHint);
 
             _error = _ui.Paragraph("", ColumnWidth, 4);
             _error.ForeColor = Theme.Error;
@@ -113,20 +116,20 @@ namespace StandMate.UI
         private void GoTo(int step)
         {
             _step = step;
-            _edited = false;
+            _desk.Text = "";
             _error.Visible = false;
             if (step == 1) _cal = DeskCalibration.From(_host.Settings);
             switch (step)
             {
                 case 1:
                     _stepTitle.Text = "Step 1 of 2 · Lower the desk";
-                    _stepText.Text = "Bring the desk down to where you sit. Once the reading says steady, set the number " +
-                                     "below to what your desk's display shows, and press Use this height.";
+                    _stepText.Text = "Bring the desk down to where you sit. Once the reading says steady, type what your " +
+                                     "desk's display shows.";
                     break;
                 case 2:
                     _stepTitle.Text = "Step 2 of 2 · Raise the desk";
                     _stepText.Text = "Now raise it to where you stand. The big number follows the desk as it moves. " +
-                                     "When it's steady, match the number again.";
+                                     "When it's steady, type what the desk's display shows again.";
                     break;
                 default:
                     _stepTitle.Text = "Done · Check it";
@@ -134,11 +137,19 @@ namespace StandMate.UI
                                      "Save to keep it, or start over.";
                     break;
             }
-            _deskRow.Visible = step < 3;
+            _deskRow.Visible = _deskHint.Visible = step < 3;
             _skip.Visible = step == 2;
             _save.Visible = step == 3; // flat buttons don't look disabled, so it only appears when it can be used
             _restart.Visible = step > 1;
+            AcceptButton = step < 3 ? _use : _save; // Enter
+            if (step < 3 && IsHandleCreated) _desk.Focus();
             OnSensor();
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            _desk.Focus();
         }
 
         private void OnSensor()
@@ -150,10 +161,8 @@ namespace StandMate.UI
             {
                 double h = _cal.ToHeight(raw.Value);
                 _big.Text = DeskFormat.Cm(h);
-                _state.Text = (steady ? "● Steady" : "○ Moving…") + $"   ·   the sensor measures {raw.Value} mm";
+                _state.Text = (steady ? "● Steady" : "○ Moving…") + $"   ·   the sensor measures {raw.Value:0} mm";
                 _gauge.Show(h, steady);
-                // Until the user touches it, the box offers the current height as a starting point.
-                if (!_edited && steady && _step < 3) _desk.SetSilently((int)Math.Round(h));
             }
             else
             {
@@ -161,15 +170,42 @@ namespace StandMate.UI
                 _state.Text = _sensor.State == SensorState.Off ? "Starting the sensor…" : _sensor.StatusText();
                 _gauge.Show(null, false);
             }
-            _use.Enabled = raw.HasValue && steady;
         }
 
-        /// <summary>The desk is steady and the user says it shows <see cref="_desk"/>: remember this point.</summary>
+        private void ShowError(string text)
+        {
+            _error.Text = text;
+            _error.Visible = true;
+        }
+
+        /// <summary>The desk is steady and the user typed what its display shows: remember this point.</summary>
         private void UseThisHeight()
         {
-            if (!_sensor.Raw.HasValue || !_sensor.Steady) return;
+            // Either decimal separator: "72.4" or "72,4".
+            string typed = _desk.Text.Trim().Replace(',', '.');
+            if (typed.EndsWith("cm", StringComparison.OrdinalIgnoreCase)) typed = typed.Substring(0, typed.Length - 2).Trim();
+            if (!double.TryParse(typed, System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture, out double cm) ||
+                cm * 10 < SensorRange.MinMm || cm * 10 > SensorRange.MaxMm)
+            {
+                ShowError($"Type the height your desk's display shows in cm, e.g. 72.4 " +
+                          $"(between {SensorRange.MinMm / 10} and {SensorRange.MaxMm / 10}).");
+                _desk.Focus();
+                return;
+            }
+            if (!_sensor.Raw.HasValue)
+            {
+                ShowError("There's no reading from the sensor yet.");
+                return;
+            }
+            if (!_sensor.Steady)
+            {
+                ShowError("The desk is still moving (or the reading is unsettled). Wait until it says steady, then try again.");
+                return;
+            }
+            _error.Visible = false;
             double raw = DeskFormat.Median(_sensor.Recent.Skip(Math.Max(0, _sensor.Recent.Count - 8)));
-            double height = _desk.Value;
+            double height = Math.Round(cm * 10, 1);
             if (_step == 1)
             {
                 _raw1 = raw;
@@ -180,11 +216,7 @@ namespace StandMate.UI
             }
             if (DeskCalibration.TryTwoPoint(_raw1, _height1, raw, height, out var cal, out string error))
                 Finish(cal);
-            else
-            {
-                _error.Text = error;
-                _error.Visible = true;
-            }
+            else ShowError(error);
         }
 
         private void Finish(DeskCalibration cal)
