@@ -174,6 +174,14 @@ Solder four wires between the boards:
 | SDA | D4 |
 | SCL | D5 |
 
+#### Front
+
+<img src="screenshots/front_hardware.JPEG" width="25%">
+
+#### Back
+
+<img src="screenshots/back_hardware.JPEG" width="25%">
+
 Leave the sensor's **XSHUT** and **GPIO1** pins unconnected, and don't use the XIAO's 5V pin. Check the pin labels
 on both boards before soldering: the XIAO's are printed on its underside.
 
