@@ -33,6 +33,7 @@ namespace StandMate.UI
             settings.SensorPort = "COM255";
             settings.Breaks = true;        // so the pages show the rows these turn on
             settings.PauseWhenAway = true;
+            settings.RecordStats = true;
             var host = new Host(settings);
             foreach (var palette in Palette.All)
             {
@@ -70,6 +71,37 @@ namespace StandMate.UI
                     form.Close();
                 }
             }
+
+            // Stats before recording is turned on (made-up days are shown otherwise; the real ones aren't read).
+            settings.ThemeId = Palette.All[0].Id;
+            Theme.Apply(settings.ThemeId);
+            settings.RecordStats = false;
+            using (var form = new SettingsForm(host, "Stats") { ShowInTaskbar = false })
+            {
+                form.Location = new Point(-30000, -30000);
+                form.Show();
+                Application.DoEvents();
+                using (var bmp = Capture(form)) bmp.Save(Path.Combine(folder, "sakura-stats-off.png"), ImageFormat.Png);
+                form.Close();
+            }
+            settings.RecordStats = true;
+            // A workday picked (with a lunch away and a break), in the default theme and the lightest one.
+            foreach (var palette in new[] { Palette.All[0], Palette.All[Palette.All.Length - 1] })
+            {
+                Theme.Apply(palette.Id);
+                using (var form = new SettingsForm(host, "Stats") { ShowInTaskbar = false })
+                {
+                    form.Location = new Point(-30000, -30000);
+                    form.Show();
+                    var day = DateTime.Today.AddDays(-1);
+                    while (day.DayOfWeek == DayOfWeek.Saturday || day.DayOfWeek == DayOfWeek.Sunday) day = day.AddDays(-1);
+                    FindAll<StatsView>(form).First().ShowDay(day);
+                    Application.DoEvents();
+                    using (var bmp = Capture(form)) bmp.Save(Path.Combine(folder, $"{palette.Id}-stats-day.png"), ImageFormat.Png);
+                    form.Close();
+                }
+            }
+            Theme.Apply(Palette.All[Palette.All.Length - 1].Id);
 
             // The mate editor (in the last theme), as "Edit…" opens it for the mate in use. Nothing is saved.
             if (host.ActiveMate != null)
@@ -196,6 +228,43 @@ namespace StandMate.UI
             public string StatusText() => "Sitting · stand up in 23 min";
             public UpdateController Updater { get; } = new UpdateController(a => a(), (path, backup) => { });
             public SensorController Sensor { get; }
+            public StatsRecorder Stats { get; } = new StatsRecorder(SampleStats());
+        }
+
+        /// <summary>Made-up days for the Stats page: about six weeks of workdays, kept in memory only.</summary>
+        private static StatsStore SampleStats()
+        {
+            var store = new StatsStore(null);
+            var rnd = new Random(7);
+            var now = DateTime.Now;
+            for (var day = now.Date.AddDays(-45); day <= now.Date; day = day.AddDays(1))
+            {
+                bool weekend = day.DayOfWeek == DayOfWeek.Saturday || day.DayOfWeek == DayOfWeek.Sunday;
+                if (day < now.Date.AddDays(-40) || (weekend && rnd.Next(3) > 0)) continue;
+                var t = day.AddHours(weekend ? 11 : 8.5 + rnd.Next(4) * 0.25);
+                var end = day.AddHours(weekend ? 13 + rnd.Next(3) : 17 + rnd.Next(5) * 0.25);
+                if (day == now.Date && end > now) end = now;
+                bool stand = false;
+                int sinceBreak = 0;
+                while (t < end)
+                {
+                    Activity what; int minutes;
+                    if (!weekend && t.Hour == 12 && t.Minute < 30 && sinceBreak > 0) { what = Activity.Away; minutes = 35 + rnd.Next(20); sinceBreak = 0; }
+                    else if (sinceBreak >= 100) { what = Activity.Break; minutes = 5; sinceBreak = 0; }
+                    else
+                    {
+                        what = stand ? Activity.Stand : Activity.Sit;
+                        minutes = stand ? 10 + rnd.Next(14) : 30 + rnd.Next(25);
+                        stand = !stand;
+                        sinceBreak += minutes;
+                    }
+                    var to = t.AddMinutes(minutes);
+                    if (to > end) to = end;
+                    store.Add(new StatsSegment { FromUtc = t.ToUniversalTime(), ToUtc = to.ToUniversalTime(), What = what });
+                    t = to;
+                }
+            }
+            return store;
         }
     }
 }

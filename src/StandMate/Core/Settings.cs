@@ -145,6 +145,10 @@ namespace StandMate.Core
         [DataMember(Name = "sensorOffsetMm")] public double SensorOffsetMm;
         [DataMember(Name = "sensorCalibrated")] public bool SensorCalibrated;
 
+        // Stats (off by default): how long you sit, stand, take breaks and are away, kept on this PC (see StatsStore).
+        [DataMember(Name = "recordStats")] public bool RecordStats;
+        [DataMember(Name = "statsKeepMonths")] public int StatsKeepMonths;     // 0 = forever; see StatsKeep
+
         // Look
         [DataMember(Name = "theme")] public string ThemeId;
 
@@ -182,6 +186,7 @@ namespace StandMate.Core
             Sensor = false; SensorPort = null; SensorAlways = false; SensorAutoDismiss = true;
             SitMinMm = 600; SitMaxMm = 900; StandMinMm = 1000; StandMaxMm = 1350;
             SensorScale = 1; SensorOffsetMm = 0; SensorCalibrated = false;
+            RecordStats = false; StatsKeepMonths = 0;
             ThemeId = ThemeIds.Sakura;
             MatesSeeded = false;
             SeededMates = null;
@@ -212,6 +217,7 @@ namespace StandMate.Core
             RepeatSeconds = RepeatDelay.Snap(RepeatSeconds);
             if (string.IsNullOrWhiteSpace(PopupFont)) PopupFont = PopupText.DefaultFont;
             PopupTextSize = Clamp(PopupTextSize, PopupText.MinSize, PopupText.MaxSize);
+            StatsKeepMonths = StatsKeep.Snap(StatsKeepMonths);
             if (Array.IndexOf(ThemeIds.All, ThemeId) < 0) ThemeId = ThemeIds.Sakura;
             if (string.IsNullOrWhiteSpace(SensorPort)) SensorPort = null;
             // Sitting below standing, the ranges not overlapping.

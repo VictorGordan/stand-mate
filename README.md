@@ -110,6 +110,19 @@ Settings › Popup: pick the desired screen, a corner/edge from the 3×3 grid, o
 **Place by dragging…** to drag the popup anywhere (double-click to save); the size of the GIF, the font and size of
 the text, and the volume of the sound are also adjustable here
 
+### Stats
+
+Settings › Stats (off by default): turn on *Record how long I sit and stand* and StandMate keeps a record of each day,
+taken from what it's doing: **standing**, **sitting**, on a **break**, or **away**. Away only counts with away detection
+on (Settings › Schedule); with it off, idle time counts as whatever you're doing. Nothing is recorded while StandMate
+is paused, closed, or the PC is asleep.
+
+The page shows a calendar of the month, each day deeper in colour the larger its standing share (standing out of
+standing and sitting; breaks and away don't count). Click a day for its numbers and a timeline of when you sat, stood,
+took a break or were away. *Keep* sets how long days are kept (forever by default). Turning recording off keeps what's
+recorded; *Delete all records…* removes it. The records stay on your PC, one file per month in the `stats` folder next
+to your settings.
+
 ### Themes
 
 Settings › Theme: **Sakura** (pink, the default), **Minty**, **Lavender**, **Sky** or **Lemon**. The theme colours the
@@ -251,7 +264,8 @@ plugging it in, then upload again.
 
 Away detection uses only the Windows function `GetLastInputInfo`, which returns *when* the last input happened
 (a single number). StandMate never sees which keys you press or where your mouse is: it installs no keyboard/mouse
-hooks, uses no raw input, and records nothing. Errors, if any, go to a local `error.log` in the settings folder.
+hooks, uses no raw input, and records none of it. Stats, if you turn them on, keep only how long you sat, stood, took
+breaks and were away, in the settings folder. Errors, if any, go to a local `error.log` in the settings folder.
 
 The desk height sensor, if you use one, is read over its USB serial port only. StandMate never sends anything to it.
 

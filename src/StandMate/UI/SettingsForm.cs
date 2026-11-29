@@ -23,7 +23,7 @@ namespace StandMate.UI
         private const int Width96 = 800, Height96 = 740;
         /// <summary>Space between the sidebar and a page, and above it (px at 96 DPI).</summary>
         private const int PageLeft = 29, PageTop = 26;
-        private static readonly string[] Pages = { "Schedule", "Breaks", "Mates", "Popup", "Sensor", "Theme", "General" };
+        private static readonly string[] Pages = { "Schedule", "Breaks", "Mates", "Popup", "Sensor", "Stats", "Theme", "General" };
         public static IReadOnlyList<string> PageNames => Pages;
 
         private readonly IAppHost _host;
@@ -175,6 +175,7 @@ namespace StandMate.UI
                 case "Mates": body = BuildMates(); break;
                 case "Popup": body = BuildPopup(); break;
                 case "Sensor": body = BuildSensor(); break;
+                case "Stats": body = BuildStats(); break;
                 case "Theme": body = BuildTheme(); break;
                 case "General": body = BuildGeneral(); break;
                 default: body = BuildSchedule(); break;
@@ -1102,6 +1103,77 @@ namespace StandMate.UI
             return col;
         }
 
+        private Control BuildStats()
+        {
+            var s = _host.Settings;
+            var stats = _host.Stats;
+            var col = Page("Stats", "How long you sit, stand, take breaks and are away each day.");
+
+            // Keep: forever, or the last year, 3 months or month.
+            var keep = _ui.Combo(140);
+            foreach (int m in StatsKeep.Months) keep.Items.Add(m == 0 ? "Forever" : m == 12 ? "1 year" : m == 1 ? "1 month" : $"{m} months");
+            keep.SelectedIndex = Math.Max(0, Array.IndexOf(StatsKeep.Months, s.StatsKeepMonths));
+            bool settingKeep = false;
+            keep.SelectedIndexChanged += (o, e) =>
+            {
+                if (settingKeep) return;
+                int months = StatsKeep.Months[Math.Max(0, keep.SelectedIndex)];
+                if (months == s.StatsKeepMonths) return;
+                var first = StatsKeep.FirstKept(months, stats.Store.LocalDay(DateTime.UtcNow));
+                if (first.HasValue && stats.Store.HasBefore(first.Value) && MessageBox.Show(this,
+                        $"Delete the days recorded before {first.Value.ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("en-GB"))}? " +
+                        "This can't be undone.",
+                        "Stats", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (keep.IsDisposed) return;
+                        settingKeep = true;
+                        keep.SelectedIndex = Math.Max(0, Array.IndexOf(StatsKeep.Months, s.StatsKeepMonths));
+                        keep.Invalidate();
+                        settingKeep = false;
+                    }));
+                    return;
+                }
+                s.StatsKeepMonths = months;
+                _host.SettingsChanged(false); // deletes the older days
+            };
+            RoundButton delete = null;
+            delete = _ui.Button("Delete all records…", (o, e) =>
+            {
+                if (MessageBox.Show(this, "Delete everything Stats has recorded? This can't be undone.", "Stats",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    return;
+                stats.DeleteAll();
+                RefreshPage();
+            });
+            delete.Enabled = stats.Store.HasData;
+            var keepRow = _ui.Row(Field("Keep"), keep, delete);
+
+            var detail = _ui.Column();
+            detail.Controls.Add(_ui.Divider(ContentWidth, Ui.GapGroup - Ui.GapRow, Ui.GapGroup));
+            detail.Controls.Add(new StatsView(_ui, stats, ContentWidth));
+
+            void Show()
+            {
+                keepRow.Visible = s.RecordStats || stats.Store.HasData;
+                detail.Visible = s.RecordStats;
+            }
+            col.Controls.Add(_ui.Row(Field("Recording"), Level(WithInfo(_ui.Check("Record how long I sit and stand", s.RecordStats, v =>
+            {
+                s.RecordStats = v;
+                _host.SettingsChanged(false);
+                delete.Enabled = stats.Store.HasData;
+                Show();
+            }),
+                "Off until you turn it on. Everything stays on this PC, in the stats folder next to your settings, and is " +
+                "never sent anywhere. Turning recording off keeps what's recorded; Delete all records removes it."))));
+            col.Controls.Add(keepRow);
+            col.Controls.Add(detail);
+            Show();
+            return col;
+        }
+
         private Control BuildTheme()
         {
             var s = _host.Settings;
@@ -1143,7 +1215,8 @@ namespace StandMate.UI
                 "or open the version list, and then only to download from its GitHub releases.", ContentWidth));
             col.Controls.Add(_ui.Paragraph(
                 "Away detection only asks Windows when the last input happened. It never sees which keys you press " +
-                "or where your mouse is, and nothing is recorded.", ContentWidth, Ui.GapRow));
+                "or where your mouse is. Stats, if you turn them on, keep only how long you sat, stood, took breaks " +
+                "and were away, on this PC.", ContentWidth, Ui.GapRow));
 
             col.Controls.Add(_ui.SectionTitle("Credits"));
             col.Controls.Add(_ui.Bullet("Sounds: \"Interface Sounds\" by Kenney (kenney.nl), CC0.", ContentWidth, 0));

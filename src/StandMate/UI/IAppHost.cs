@@ -30,5 +30,8 @@ namespace StandMate.UI
 
         /// <summary>The desk height sensor: live readings, and asking for them while a window shows them.</summary>
         SensorController Sensor { get; }
+
+        /// <summary>Stats: what's recorded, and deleting it.</summary>
+        StatsRecorder Stats { get; }
     }
 }

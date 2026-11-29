@@ -31,6 +31,10 @@ namespace StandMate
         private readonly RegisteredWaitHandle _showWait;
         private readonly UpdateController _updates;
         private readonly SensorController _sensor;
+        private readonly StatsRecorder _stats;
+        private readonly Timer _statsTimer = new Timer { Interval = 30000 };
+        private DateTime _statsSavedUtc;
+        private DateTime _statsPrunedDay;
 
         private List<Mate> _mates = new List<Mate>();
         private ReminderPopup _popup;
@@ -67,6 +71,7 @@ namespace StandMate
             _engine = new ScheduleEngine(ModeFactory.Create(_settings), fast ? 1.0 / 60 : 1.0);
             ApplyAwaySettings();
             ApplyBreakSettings();
+            _stats = new StatsRecorder(new StatsStore(StatsStore.DefaultDir));
 
             _invoker = new Control();
             _invoker.CreateControl();
@@ -85,6 +90,8 @@ namespace StandMate
             _timer.Tick += (s, e) => Evaluate();
             _saveTimer.Tick += (s, e) => { _saveTimer.Stop(); _settings.Save(); };
             _trimTimer.Tick += (s, e) => { _trimTimer.Stop(); TrimMemory(); };
+            _statsTimer.Tick += (s, e) => Record();
+            ApplyStatsSettings();
 
             _showWait = ThreadPool.RegisterWaitForSingleObject(showSignal,
                 (state, timedOut) => Post(() => ShowSettings()), null, Timeout.Infinite, false);
@@ -138,6 +145,7 @@ namespace StandMate
         {
             _saveTimer.Stop();
             _settings.Save();
+            SaveStats(stop: true);
             if (backupFirst)
             {
                 try { SettingsBackup.Create(Settings.DataDir, UpdateClient.CurrentVersion); }
@@ -208,6 +216,59 @@ namespace StandMate
                 _timer.Interval = Math.Max(1, (int)Math.Ceiling(next.Value.TotalMilliseconds));
                 _timer.Start();
                 _timerDueUtc = now.AddMilliseconds(_timer.Interval);
+            }
+            Record();
+        }
+
+        // ---------------- stats ----------------
+
+        private static readonly TimeSpan StatsSaveEvery = TimeSpan.FromMinutes(10); // and whenever a segment starts or ends
+
+        /// <summary>
+        /// Stats on: records what the app is doing now (see <see cref="Activities.Of"/>). Runs after every change of
+        /// state and every 30 seconds, so time while the PC sleeps or StandMate isn't running stays empty.
+        /// </summary>
+        private void Record()
+        {
+            if (!_settings.RecordStats || _stats == null) return;
+            var now = DateTime.UtcNow;
+            IdleMonitor.Read(out var idle, out _);
+            var awayAfter = _engine.AwayRewind ? TimeSpan.Zero : _engine.AwayThreshold;
+            bool changed = _stats.Observe(now, Activities.Of(_engine, idle), idle, awayAfter);
+            var today = _stats.Store.LocalDay(now);
+            if (today != _statsPrunedDay) PruneStats(today); // once a day: days older than "Keep" go
+            if (changed || now - _statsSavedUtc >= StatsSaveEvery) SaveStats(stop: false);
+        }
+
+        private void SaveStats(bool stop)
+        {
+            if (_stats == null) return;
+            var now = DateTime.UtcNow;
+            if (stop) _stats.Stop(now);
+            _stats.Save();
+            _statsSavedUtc = now;
+        }
+
+        private void PruneStats(DateTime today)
+        {
+            _statsPrunedDay = today;
+            if (StatsKeep.FirstKept(_settings.StatsKeepMonths, today) is DateTime first && _stats.Store.HasBefore(first))
+                _stats.DeleteBefore(first);
+        }
+
+        /// <summary>Recording on or off (what's recorded stays either way), and "Keep".</summary>
+        private void ApplyStatsSettings()
+        {
+            PruneStats(_stats.Store.LocalDay(DateTime.UtcNow));
+            if (_settings.RecordStats)
+            {
+                if (!_statsTimer.Enabled) _statsTimer.Start();
+                Record();
+            }
+            else if (_statsTimer.Enabled)
+            {
+                _statsTimer.Stop();
+                SaveStats(stop: true);
             }
         }
 
@@ -602,6 +663,7 @@ namespace StandMate
         {
             _saveTimer.Stop();
             _settings.Save();
+            SaveStats(stop: true);
             ClosePopup();
             _settingsForm?.Close();
             _sensor.Dispose();
@@ -636,6 +698,7 @@ namespace StandMate
         public Settings Settings => _settings;
         public UpdateController Updater => _updates;
         public SensorController Sensor => _sensor;
+        public StatsRecorder Stats => _stats;
         public IReadOnlyList<Mate> Mates => _mates;
         public Mate ActiveMate => _mates.FirstOrDefault(m => m.Id == _settings.MateId) ?? _mates.FirstOrDefault();
 
@@ -645,6 +708,7 @@ namespace StandMate
             if (_settings.ThemeId != Theme.Current.Id) ApplyTheme();
             ApplyAwaySettings();
             ApplyBreakSettings();
+            ApplyStatsSettings();
             _sensor.SettingsChanged();
             UpdateSensorDemand();
             if (scheduleChanged) Do((e, now) => e.SetMode(ModeFactory.Create(_settings), now));
@@ -724,6 +788,7 @@ namespace StandMate
                 _timer.Dispose();
                 _saveTimer.Dispose();
                 _trimTimer.Dispose();
+                _statsTimer.Dispose();
                 Audio.Stop();
                 _tray.Visible = false;
                 _tray.Dispose();
