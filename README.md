@@ -44,6 +44,7 @@ Left click and the app with all settings will pop up.
 - Breaks: optional breaks away from the desk, with their own GIFs and sounds
 - Mates: you can select your GIF sets here
 - Popup: customize where you want the popup to appear and how
+- Sensor: an optional desk height sensor (see [Desk height sensor](#desk-height-sensor-optional))
 - General: app-level settings
 
 ### Updating
@@ -138,11 +139,113 @@ Mates live in `%APPDATA%\StandMate\mates\<name>\` as plain files plus a `mate.js
 
 Settings are in `%APPDATA%\StandMate\settings.json`.
 
+## Desk height sensor (optional)
+
+A small distance sensor under your desk lets StandMate see whether the desk is at sitting or standing height. A
+reminder can then go away by itself once you've raised or lowered the desk. StandMate can also follow the desk:
+moving it switches between sitting and standing and restarts the countdown, even without a reminder.
+
+The sensor plugs into your PC over USB, which powers it and carries the readings. It doesn't use Wi-Fi, Bluetooth or
+any other app, and StandMate only listens to it. Building one takes about 15 € in parts and four soldered wires.
+
+### What to buy
+
+| Part | Notes |
+|---|---|
+| **Seeed Studio XIAO ESP32-C3** | The microcontroller: 21 × 18 mm, USB-C. StandMate finds it automatically. |
+| **VL53L1X time-of-flight sensor breakout** | Get a board that takes 3.3–5 V on VIN (it has its own regulator and level shifting), e.g. [Adafruit 3967](https://www.adafruit.com/product/3967) or a generic "VL53L1X ToF" module that says 3.3–5 V. |
+| **USB-C data cable** | Some cheap cables only charge; those won't show up on the PC. |
+| 4 short wires, solder, a soldering iron | |
+| *Optional:* two 4.7 kΩ resistors | Only if the sensor isn't found: see [Troubleshooting](#troubleshooting). |
+
+Make sure the sensor really is a **VL53L1X**. Cheap boards (often sold as "GY-530") are the older **VL53L0X**, and
+the firmware won't accept it.
+
+`hardware/sensor_case.stl` is a 3D-printable case (41 × 28 × 10 mm), if you have access to a printer.
+
+### Wiring
+
+Solder four wires between the boards:
+
+| Sensor | XIAO ESP32-C3 |
+|---|---|
+| VIN | 3V3 |
+| GND | GND |
+| SDA | D4 |
+| SCL | D5 |
+
+Leave the sensor's **XSHUT** and **GPIO1** pins unconnected, and don't use the XIAO's 5V pin. Check the pin labels
+on both boards before soldering: the XIAO's are printed on its underside.
+
+### Flashing the firmware
+
+The firmware is [hardware/desk-height/desk-height.ino](hardware/desk-height/desk-height.ino). It prints the measured
+distance in millimetres over USB, 5 times a second.
+
+1. Install the [Arduino IDE](https://www.arduino.cc/en/software) (version 2).
+2. **Board support:** open *Tools › Board › Boards Manager*, search for **esp32** and install
+   **esp32 by Espressif Systems**. (Tested with 3.3.3. If it doesn't show up, add
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json` under *File › Preferences › Additional boards
+   manager URLs* first.)
+3. **Library:** open *Tools › Manage Libraries*, search for **VL53L1X** and install the one **by Pololu**.
+4. Open `hardware/desk-height/desk-height.ino` (the IDE wants it in a folder called `desk-height`, which it already is).
+5. Plug in the XIAO. In *Tools*, set:
+   - *Board:* **XIAO_ESP32C3** (under esp32)
+   - *Port:* the new COM port that appeared when you plugged it in
+   - *USB CDC On Boot:* **Enabled** (the readings go out over USB only with this on)
+6. Click **Upload** (→). It's done when the IDE says *Hard resetting via RTS pin…*.
+7. **Check it:** open *Tools › Serial Monitor* at **115200** baud. You should see `# sensor ready`, followed by a
+   number every 0.2 s, the distance in mm. Point the sensor at something and move it: the number should follow.
+   **Close the Serial Monitor afterwards**, because StandMate can't read the port while the IDE has it open.
+
+If you prefer the command line, with [arduino-cli](https://arduino.github.io/arduino-cli/):
+
+```powershell
+arduino-cli core install esp32:esp32
+arduino-cli lib install VL53L1X
+arduino-cli compile -b esp32:esp32:XIAO_ESP32C3:CDCOnBoot=cdc hardware/desk-height
+arduino-cli upload  -b esp32:esp32:XIAO_ESP32C3:CDCOnBoot=cdc -p COM8 hardware/desk-height   # your port
+```
+
+### Mounting
+
+Fix the sensor to the underside of the desktop (or the frame that moves with it), facing straight down at the floor,
+so the distance changes as the desk goes up and down. Keep it away from where your legs, chair and cables are: the
+beam is about 27° wide, so at 1 m it sees a patch of floor about 50 cm across. The back of the desk works well. Run
+the USB cable to your PC.
+
+### Setting it up in StandMate
+
+1. Settings › **Sensor** › turn on *Use a desk height sensor*. *Port* can stay on *Find it automatically*.
+2. **Calibrate…**: lower the desk to sitting height, wait until the reading says *Steady*, and type the height your
+   desk's display shows. Then do the same at standing height. Afterwards StandMate's heights match your desk's
+   display. (Without a display, measure from the floor to the top of the desk.)
+3. Set the **Sitting** and **Standing** ranges. Heights in between count as neither, e.g. while the desk is moving.
+4. Choose the behaviour:
+   - *Sensor always reads height*: StandMate follows the desk at all times. When it's off, the sensor is only read
+     while a reminder is on screen.
+   - *Dismiss reminders automatically by the desk's height*: a reminder goes away once the desk reaches the height it
+     asks for.
+
+### Troubleshooting
+
+| What the Sensor page says | What to do |
+|---|---|
+| *No sensor found* | Check that the XIAO is plugged in with a data cable and shows up as a COM port in Device Manager. |
+| *COMx is in use by another program* | Close the Arduino Serial Monitor (or any other program reading the port). |
+| *The board on COMx can't see its distance sensor* | Check the four wires. If they're right, the sensor board may lack I2C pull-up resistors: add a 4.7 kΩ resistor from SDA to 3V3 and another from SCL to 3V3. Also check it's a VL53L1X, not a VL53L0X. |
+| Readings jump around | Something is in the beam (legs, chair, cables). Move the sensor so it sees open floor. |
+
+If uploading fails with *No serial data received* or the port disappears, hold the XIAO's **B** (boot) button while
+plugging it in, then upload again.
+
 ## Privacy
 
 Away detection uses only the Windows function `GetLastInputInfo`, which returns *when* the last input happened
 (a single number). StandMate never sees which keys you press or where your mouse is: it installs no keyboard/mouse
 hooks, uses no raw input, and records nothing. Errors, if any, go to a local `error.log` in the settings folder.
+
+The desk height sensor, if you use one, is read over its USB serial port only. StandMate never sends anything to it.
 
 Network: the only network code is the update check (`src/StandMate/Platform/UpdateClient.cs`), and it runs only when
 you press *Check for updates* or *Update now*, or open the version list. It makes plain HTTPS downloads from the
@@ -173,6 +276,7 @@ src/StandMate/Platform   Win32 bits: idle time, fullscreen, audio (MCI), autosta
 src/StandMate/UI         tray icons, popup, settings, mate editor
 tests/StandMate.Tests    xUnit tests for the engine and modes
 installer/               Inno Setup script
+hardware/                desk height sensor firmware (Arduino) and case
 tools/                   release key generator, icon generator
 ```
 
