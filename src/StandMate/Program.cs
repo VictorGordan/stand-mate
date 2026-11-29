@@ -19,6 +19,7 @@ namespace StandMate
         ///   --background  start silently in the tray (used by "Start with Windows")
         ///   --fast        developer mode: minutes count as seconds, away threshold 10 s
         ///   --update-url URL   developer: read latest.json from URL instead of GitHub (still signature-checked)
+        ///   --ui-screenshots FOLDER   developer: render every settings page into FOLDER, then exit (see UI/UiScreenshots.cs)
         /// </summary>
         [STAThread]
         private static void Main(string[] args)
@@ -27,6 +28,14 @@ namespace StandMate
             bool fast = args.Any(a => string.Equals(a, "--fast", StringComparison.OrdinalIgnoreCase));
             int feed = Array.FindIndex(args, a => string.Equals(a, "--update-url", StringComparison.OrdinalIgnoreCase));
             if (feed >= 0 && feed + 1 < args.Length) Platform.UpdateClient.FeedOverride = args[feed + 1];
+
+            int shots = Array.FindIndex(args, a => string.Equals(a, "--ui-screenshots", StringComparison.OrdinalIgnoreCase));
+            if (shots >= 0 && shots + 1 < args.Length)
+            {
+                try { Environment.ExitCode = UI.UiScreenshots.Run(args[shots + 1]); }
+                catch (Exception ex) { LogError(ex); Console.Error.WriteLine(ex); Environment.ExitCode = 2; }
+                return;
+            }
 
             using (var mutex = new Mutex(true, MutexName, out bool firstInstance))
             {

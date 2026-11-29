@@ -22,9 +22,10 @@ namespace StandMate.UI
         private readonly Font _bigFont;
         private readonly IDisposable _watch;
 
-        private readonly Label _big, _state, _stepTitle, _stepText, _error;
+        private readonly Label _big, _stepTitle;
+        private readonly TextBlock _state, _stepText, _error;
         private readonly DeskGauge _gauge;
-        private readonly TextBox _desk;  // only ever changed by the user: the sensor never fills it in
+        private readonly TextInput _desk;  // only ever changed by the user: the sensor never fills it in
         private readonly Button _use, _skip, _save, _restart;
         private readonly FlowLayoutPanel _deskRow, _deskHint;
 
@@ -51,7 +52,7 @@ namespace StandMate.UI
             StartPosition = FormStartPosition.CenterParent;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            Padding = _ui.P(22, 18, 22, 16);
+            Padding = _ui.P(24, 20, 24, 18);
 
             var col = _ui.Column();
             col.Controls.Add(_ui.Paragraph(
@@ -66,7 +67,7 @@ namespace StandMate.UI
             col.Controls.Add(_state);
             col.Controls.Add(_gauge);
 
-            _stepTitle = new Label { AutoSize = true, Font = _ui.Semibold, ForeColor = Theme.Accent, Margin = _ui.P(0, 8, 0, 4) };
+            _stepTitle = new Label { AutoSize = true, Font = _ui.Section, ForeColor = Theme.Accent, Margin = _ui.P(0, 14, 0, 6), UseMnemonic = false };
             _stepText = _ui.Paragraph("", ColumnWidth, 8);
             col.Controls.Add(_stepTitle);
             col.Controls.Add(_stepText);
@@ -75,7 +76,7 @@ namespace StandMate.UI
             _desk.TextAlign = HorizontalAlignment.Center;
             var cm = _ui.Label("cm", muted: true);
             _use = _ui.Button("Use this height", (o, e) => UseThisHeight(), accent: true);
-            _use.Margin = _ui.P(10, 0, 6, 0);
+            _use.Margin = _ui.P(4, 0, 8, 0);
             _skip = _ui.Button("Skip: one height is enough", (o, e) => Finish(_cal));
             _deskRow = _ui.Row(_ui.Field("Desk shows", 92), _desk, cm, _use, _skip);
             col.Controls.Add(_deskRow);

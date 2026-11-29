@@ -73,7 +73,8 @@ namespace StandMate
             _ = _invoker.Handle;
 
             _icons = new TrayIcons();
-            _menu = new ContextMenuStrip { Renderer = new DarkMenuRenderer(), Font = Theme.MenuFont };
+            _menu = new ContextMenuStrip();
+            DarkMenuRenderer.Style(_menu);
             _menu.Opening += (s, e) => PopulateMenu();
             _menu.Items.Add("StandMate"); // placeholder so the first Opening isn't cancelled
 
@@ -404,10 +405,11 @@ namespace StandMate
             Do((e, now) => e.EndBreak(now));
         }
 
-        private void Pause(int? minutes)
+        /// <summary>Pauses until Resume.</summary>
+        private void Pause()
         {
             ClosePopup();
-            Do((e, now) => e.Pause(now, minutes.HasValue ? TimeSpan.FromMinutes(minutes.Value) : (TimeSpan?)null));
+            Do((e, now) => e.Pause(now, null));
         }
 
         // ---------------- tray ----------------
@@ -506,20 +508,6 @@ namespace StandMate
                     _menu.Items.Add("Take a break now", null, (s, e) => TakeBreak());
             }
 
-            if (_engine.State == RunState.Paused)
-            {
-                _menu.Items.Add("Resume", null, (s, e) => Do((en, now) => en.Resume(now)));
-            }
-            else
-            {
-                var pause = Sub("Pause");
-                pause.DropDownItems.Add("30 minutes", null, (s, e) => Pause(30));
-                pause.DropDownItems.Add("1 hour", null, (s, e) => Pause(60));
-                pause.DropDownItems.Add("2 hours", null, (s, e) => Pause(120));
-                pause.DropDownItems.Add("Until I resume", null, (s, e) => Pause(null));
-                _menu.Items.Add(pause);
-            }
-
             var mode = Sub("Mode");
             foreach (var m in ModeInfo.All)
             {
@@ -547,8 +535,14 @@ namespace StandMate
             _menu.Items.Add(mate);
 
             _menu.Items.Add(new ToolStripSeparator());
-            _menu.Items.Add("Settings…", null, (s, e) => ShowSettings());
             _menu.Items.Add("Quit", null, (s, e) => Quit());
+
+            // Pause (until Resume) and Settings, as icons along the bottom.
+            _menu.Items.Add(new ToolStripSeparator());
+            var pause = _engine.State == RunState.Paused
+                ? (MenuIcon.Resume, "Resume", (Action)(() => Do((en, now) => en.Resume(now))))
+                : (MenuIcon.Pause, "Pause", (Action)Pause);
+            MenuIconBar.AddTo(_menu, pause, (MenuIcon.Settings, "Settings", () => ShowSettings()));
         }
 
         private void RefreshSettingsWindow()
@@ -664,11 +658,11 @@ namespace StandMate
             }
         }
 
-        public void Preview(Cue cue)
+        public void Preview(Cue cue, bool repeat = true)
         {
             if (ReminderShowing) return; // never hide a real reminder behind a preview
             ClosePopup();
-            ShowPopup(new ReminderPopup(PopupKind.Preview, cue, _settings));
+            ShowPopup(new ReminderPopup(PopupKind.Preview, cue, _settings) { Repeat = repeat && _settings.RepeatSound });
         }
 
         public void StartPlacement(Action done)

@@ -72,3 +72,18 @@ Press buttons by finding them with UI Automation, then sending `BM_CLICK` (`0xF5
   that way: no background checks, no telemetry.
 - Build with `build.ps1`. The `dotnet` on PATH may be runtime-only. The script finds an SDK, which can be the per-user
   one at `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`.
+- Screenshot the settings pages, open drop-downs, ⓘ bubbles and the mate editor without touching a running copy or
+  saving settings: `StandMate.exe --ui-screenshots <folder>`.
+- **UI controls** (`UI/Controls.cs`, the same style as SolScape's): `RoundButton` (buttons and sidebar items, rounded,
+  owner-drawn so a selected item is filled, never just outlined), `NumberBox` (−/+ drawn in the box), `TextInput`
+  (rounded text box) and `TextBlock` (text on pages: wrapped with a 1.5 line height and no GDI padding, so titles,
+  labels and paragraphs share one left edge). Type scale in `Ui`: title 24, section 16, body 13, notes 12 px. Spacing
+  scale in `Ui` (`GapTight` 4, `GapInline` 8, `GapRow` 16, `GapGroup` 24, `GapSection` 32): every gap on a page is one
+  of these, smaller for things that belong together. Page titles have no ⓘ. Every box has `Ui.Radius` corners.
+  `DropDown` replaces ComboBox (its list opens as a continuation of the box and scrolls past `MaxVisibleItems`).
+  Longer, fixed explanations go in an `InfoIcon` (ⓘ) beside what they explain, not in paragraphs on the page; its
+  `InfoBubble` is drawn inside the window on hover. Text that changes with the settings stays on the page. The Sensor
+  page's `DeskGauge` is vertical, beside the Now/Standing/Sitting rows; the calibration dialog has the same gauge lying
+  down (pill track, ranges flush to its border, a dashed height line). Check boxes are a grey box with × (off), an accent box with ○ (on). Menus get
+  their look from `DarkMenuRenderer.Style`; the tray menu's Pause/Resume and Settings are icons along its bottom
+  (`MenuIconBar`). Text in boxes is shifted by `TextMetrics.CenterOffset`, because GDI's line box puts it visibly low.

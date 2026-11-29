@@ -17,6 +17,11 @@
     <Description>Reminds you to switch between sitting and standing.</Description>
     <Copyright>Copyright (C) 2026 Victor Gordan. Licensed under GPL-3.0.</Copyright>
     <DebugType>embedded</DebugType>
+    <!-- The embedded debug info names source files relative to the repo, not by the build machine's folders. -->
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\'))=/_/</PathMap>
+    <!-- No SourceLink: it would also record the build folder (and the commit) in the exe. -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
     <GenerateResourceUsePreserializedResources>false</GenerateResourceUsePreserializedResources>
     <!-- GitHub "owner/repo" whose releases the in-app updater reads ("OWNER/stand-mate" disables updates). -->
     <UpdateRepo>VictorGordan/stand-mate</UpdateRepo>

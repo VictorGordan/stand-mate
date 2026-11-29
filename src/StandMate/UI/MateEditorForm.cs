@@ -18,7 +18,7 @@ namespace StandMate.UI
         private readonly Mate _mate;
         private readonly IAppHost _host;
         private readonly Ui _ui;
-        private readonly TextBox _name;
+        private readonly TextInput _name;
         private readonly Side[] _sides;
 
         /// <summary>One GIF + sound + caption. Pending edits; files are only copied in on Save.</summary>
@@ -31,7 +31,7 @@ namespace StandMate.UI
             public bool ImageChanged, SoundChanged;
             public PictureBox Thumb;
             public Label ImageLabel, SoundLabel;
-            public TextBox Caption;
+            public TextInput Caption;
             public MemoryStream ThumbStream;
         }
 
@@ -85,7 +85,7 @@ namespace StandMate.UI
             StartPosition = FormStartPosition.CenterParent;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            Padding = _ui.P(22, 18, 22, 16);
+            Padding = _ui.P(24, 20, 24, 18);
 
             var col = _ui.Column();
             _name = _ui.TextBox(mate.Name, 260);
@@ -115,8 +115,8 @@ namespace StandMate.UI
         private Control BuildSide(Side side)
         {
             var box = _ui.Column();
-            box.Margin = _ui.P(0, 12, 0, 0);
-            box.Controls.Add(new Label { Text = side.Title, Font = _ui.Semibold, ForeColor = Theme.Accent, AutoSize = true, Margin = _ui.P(0, 0, 0, 6) });
+            box.Margin = _ui.P(0, 16, 0, 0);
+            box.Controls.Add(new Label { Text = side.Title, Font = _ui.Section, ForeColor = Theme.Accent, AutoSize = true, Margin = _ui.P(0, 0, 0, 8), UseMnemonic = false });
 
             side.Thumb = new PictureBox
             {
@@ -240,12 +240,12 @@ namespace StandMate.UI
             action.Caption = caption.Length > 0 ? caption : null;
         }
 
-        private Label FieldLabel(string text) => _ui.Field(text, 64);
+        private TextBlock FieldLabel(string text) => _ui.Field(text, 64);
 
         private Label FileLabel() => new Label
         {
             AutoSize = false,
-            Size = _ui.S(150, 28),
+            Size = _ui.S(150, Ui.RowHeight),
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = Theme.Text,
             Font = _ui.Text,

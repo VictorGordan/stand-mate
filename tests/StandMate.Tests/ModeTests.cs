@@ -133,6 +133,35 @@ namespace StandMate.Tests
         }
 
         [Fact]
+        public void Repeat_seconds_default_to_the_old_pause_and_stay_between_1_and_60()
+        {
+            Assert.Equal(8, new Settings().RepeatSeconds);
+            var s = new Settings { RepeatSeconds = 0 }; // a settings file from before the option
+            s.Normalize();
+            Assert.Equal(8, s.RepeatSeconds);
+            foreach (var (stored, expected) in new[] { (1, 1), (7, 7), (12, 12), (33, 33), (90, 60) })
+            {
+                s.RepeatSeconds = stored;
+                s.Normalize();
+                Assert.Equal(expected, s.RepeatSeconds);
+            }
+        }
+
+        [Theory]
+        [InlineData(1, 1, 2)]
+        [InlineData(9, 1, 10)]
+        [InlineData(10, 1, 15)]
+        [InlineData(12, 1, 15)]
+        [InlineData(55, 1, 60)]
+        [InlineData(60, 1, 60)]
+        [InlineData(15, -1, 10)]
+        [InlineData(12, -1, 10)]
+        [InlineData(10, -1, 9)]
+        [InlineData(1, -1, 1)]
+        public void Repeat_seconds_step_by_1_up_to_10_then_by_5(int from, int direction, int to) =>
+            Assert.Equal(to, RepeatDelay.Step(from, direction));
+
+        [Fact]
         public void Settings_default_and_clamp_the_new_options()
         {
             var s = new Settings();

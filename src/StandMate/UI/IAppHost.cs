@@ -16,7 +16,11 @@ namespace StandMate.UI
 
         void SetActiveMate(string id);
         void ReloadMates();
-        void Preview(Cue cue);
+        /// <summary>
+        /// Shows a cue as its popup would. <paramref name="repeat"/>: replay the sound as the "repeat the sound" setting
+        /// says, like the real reminder (break starts don't repeat).
+        /// </summary>
+        void Preview(Cue cue, bool repeat = true);
         void StartPlacement(Action done);
         void TestSound(string path);
         string StatusText();

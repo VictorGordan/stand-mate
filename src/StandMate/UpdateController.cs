@@ -44,6 +44,9 @@ namespace StandMate
         /// <summary>The version list is being fetched.</summary>
         public bool Listing { get; private set; }
 
+        /// <summary>The last attempt to fetch the version list failed (the list says so; opening it again retries).</summary>
+        public bool ListFailed { get; private set; }
+
         public Version Current => UpdateClient.CurrentVersion;
         public Version OfferVersion => Updates.ParseVersion(Offer?.Version);
         public bool OfferIsMajor => Offer != null && Updates.IsMajorChange(Current, OfferVersion);
@@ -75,6 +78,7 @@ namespace StandMate
                 return;
             }
             Listing = true;
+            ListFailed = false;
             Changed?.Invoke();
             Task.Run(() =>
             {
@@ -90,7 +94,7 @@ namespace StandMate
                 }
                 catch (Exception ex)
                 {
-                    _post(() => Listing = false);
+                    _post(() => { Listing = false; ListFailed = true; }); // Fail's message follows, with Changed
                     Fail(ex);
                 }
             });

@@ -24,7 +24,6 @@ namespace StandMate.UI
     /// </summary>
     internal sealed class ReminderPopup : Form
     {
-        private const int RepeatDelayMs = 8000;
         private const string PlacementHint = "Esc to cancel";
 
         private readonly PopupKind _kind;
@@ -41,6 +40,7 @@ namespace StandMate.UI
         private bool _animating;
         private Rectangle _imageRect, _captionRect, _kanjiRect, _textRect;
         private Timer _repeatTimer;
+        private readonly int _repeatDelayMs;
         private DarkToolTip _tip;
         private bool _soundStarted;
         private bool _dragging;
@@ -77,6 +77,7 @@ namespace StandMate.UI
             _soundPath = kind == PopupKind.Placement ? null : cue.SoundPath;
             _volume = s.Volume;
             Repeat = s.RepeatSound && kind == PopupKind.Reminder;
+            _repeatDelayMs = RepeatDelay.Snap(s.RepeatSeconds) * 1000;
 
             var screen = Screens.Find(s.ScreenDevice);
             _scale = Screens.Scale(screen);
@@ -157,7 +158,7 @@ namespace StandMate.UI
                     {
                         if (_repeatTimer == null)
                         {
-                            _repeatTimer = new Timer { Interval = RepeatDelayMs };
+                            _repeatTimer = new Timer { Interval = _repeatDelayMs };
                             _repeatTimer.Tick += (s, e) => { _repeatTimer.Stop(); Audio.Replay(Handle); };
                         }
                         _repeatTimer.Start();
@@ -266,6 +267,20 @@ namespace StandMate.UI
                 g.PixelOffsetMode = PixelOffsetMode.Half;
                 g.DrawImage(_image, _imageRect);
                 g.PixelOffsetMode = PixelOffsetMode.Default;
+
+                // Rounded corners, like the popup's own: paint the bits outside a rounded rectangle in the
+                // background colour, antialiased (a clip region would leave jagged corners).
+                float radius = (float)Math.Round(Ui.Radius * _scale);
+                using (var corners = new GraphicsPath { FillMode = FillMode.Alternate })
+                using (var round = Theme.RoundedRect(_imageRect, radius))
+                using (var b = new SolidBrush(BackColor))
+                {
+                    corners.AddRectangle(RectangleF.Inflate(_imageRect, 1, 1));
+                    corners.AddPath(round, false);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.FillPath(b, corners);
+                    g.SmoothingMode = SmoothingMode.Default;
+                }
             }
 
             if (!e.ClipRectangle.IntersectsWith(_captionRect) && _kind != PopupKind.Placement) return;
@@ -376,7 +391,8 @@ namespace StandMate.UI
         private void ShowMenu(Point p, params (string text, Action action)[] items)
         {
             _menu?.Dispose();
-            _menu = new ContextMenuStrip { Renderer = new DarkMenuRenderer(), ShowImageMargin = false, Font = Theme.MenuFont };
+            _menu = new ContextMenuStrip { ShowImageMargin = false };
+            DarkMenuRenderer.Style(_menu);
             foreach (var (text, action) in items)
             {
                 var a = action;

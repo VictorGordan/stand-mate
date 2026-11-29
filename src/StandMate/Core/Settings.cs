@@ -37,8 +37,35 @@ namespace StandMate.Core
         public const int MaxSize = 48;
     }
 
+    /// <summary>The pause before a reminder's sound plays again ("repeat the sound"), in seconds.</summary>
+    public static class RepeatDelay
+    {
+        public const int Min = 1, Max = 60;
+
+        /// <summary>The pause before this was a setting.</summary>
+        public const int Default = 8;
+
+        /// <summary>Any whole second from <see cref="Min"/> to <see cref="Max"/>; anything not set (0) is the default.</summary>
+        public static int Snap(int seconds) => seconds <= 0 ? Default : Math.Min(Max, seconds);
+
+        /// <summary>
+        /// One step up (+1) or down (−1) from <paramref name="seconds"/>: by 1 up to 10, by 5 (to the next multiple of 5)
+        /// above it. E.g. 9 → 10 → 15 → 20, and 12 → 10 going down, 12 → 15 going up.
+        /// </summary>
+        public static int Step(int seconds, int direction)
+        {
+            int v = direction > 0
+                ? (seconds < 10 ? seconds + 1 : (seconds / 5 + 1) * 5)
+                : (seconds <= 10 ? seconds - 1 : seconds % 5 == 0 ? seconds - 5 : seconds / 5 * 5);
+            return Math.Max(Min, Math.Min(Max, v));
+        }
+    }
+
     public static class SensorRange
     {
+        /// <summary>The sitting and standing ranges stay within these (mm); the gauges show exactly this span.</summary>
+        public const int RangeMinMm = 300, RangeMaxMm = 1700;
+
         public const int MinMm = 300;   // the settings' sitting/standing ranges stay within these
         public const int MaxMm = 2000;
     }
@@ -100,6 +127,7 @@ namespace StandMate.Core
         [DataMember(Name = "popupTextSize")] public int PopupTextSize; // logical px
         [DataMember(Name = "volume")] public int Volume;            // 0..100
         [DataMember(Name = "repeatSound")] public bool RepeatSound;
+        [DataMember(Name = "repeatSeconds")] public int RepeatSeconds; // see RepeatDelay; 0 (older files) = the default
         // Off by default: games are exactly when people forget to move. Stored under a new key (was
         // "waitFullscreen", default on) so the old saved default doesn't carry over; the old key is ignored.
         [DataMember(Name = "holdForFullscreen")] public bool WaitForFullscreen;
@@ -149,6 +177,7 @@ namespace StandMate.Core
             PopupTextSize = PopupText.DefaultSize;
             Volume = 70;
             RepeatSound = false;
+            RepeatSeconds = RepeatDelay.Default;
             WaitForFullscreen = false;
             Sensor = false; SensorPort = null; SensorAlways = false; SensorAutoDismiss = true;
             SitMinMm = 600; SitMaxMm = 900; StandMinMm = 1000; StandMaxMm = 1350;
@@ -180,15 +209,16 @@ namespace StandMate.Core
             CustomX = Math.Max(0, Math.Min(1, CustomX)); CustomY = Math.Max(0, Math.Min(1, CustomY));
             PopupWidth = Clamp(PopupWidth, 120, 900);
             Volume = Clamp(Volume, 0, 100);
+            RepeatSeconds = RepeatDelay.Snap(RepeatSeconds);
             if (string.IsNullOrWhiteSpace(PopupFont)) PopupFont = PopupText.DefaultFont;
             PopupTextSize = Clamp(PopupTextSize, PopupText.MinSize, PopupText.MaxSize);
             if (Array.IndexOf(ThemeIds.All, ThemeId) < 0) ThemeId = ThemeIds.Sakura;
             if (string.IsNullOrWhiteSpace(SensorPort)) SensorPort = null;
             // Sitting below standing, the ranges not overlapping.
-            SitMinMm = Clamp(SitMinMm, SensorRange.MinMm, SensorRange.MaxMm - 30);
-            SitMaxMm = Clamp(SitMaxMm, SitMinMm, SensorRange.MaxMm - 20);
-            StandMinMm = Clamp(StandMinMm, SitMaxMm + 10, SensorRange.MaxMm - 10);
-            StandMaxMm = Clamp(StandMaxMm, StandMinMm, SensorRange.MaxMm);
+            SitMinMm = Clamp(SitMinMm, SensorRange.RangeMinMm, SensorRange.RangeMaxMm - 30);
+            SitMaxMm = Clamp(SitMaxMm, SitMinMm, SensorRange.RangeMaxMm - 20);
+            StandMinMm = Clamp(StandMinMm, SitMaxMm + 10, SensorRange.RangeMaxMm - 10);
+            StandMaxMm = Clamp(StandMaxMm, StandMinMm, SensorRange.RangeMaxMm);
             if (double.IsNaN(SensorScale) || SensorScale < DeskCalibration.MinScale || SensorScale > DeskCalibration.MaxScale ||
                 double.IsNaN(SensorOffsetMm) || Math.Abs(SensorOffsetMm) > 3000)
             {

@@ -18,7 +18,7 @@ namespace StandMate.UI
         public static int IndexOf(Screen screen) => Array.IndexOf(Screen.AllScreens, screen);
 
         public static string Describe(Screen s, int index) =>
-            $"Screen {index + 1}  ·  {s.Bounds.Width}×{s.Bounds.Height}{(s.Primary ? "  ·  main" : "")}";
+            $"Screen {index + 1}  ·  {s.Bounds.Width} × {s.Bounds.Height}";
 
         /// <summary>DPI scale of a monitor (1.0 = 100%). The app is per-monitor DPI aware.</summary>
         public static float Scale(Screen s)

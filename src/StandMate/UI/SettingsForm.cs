@@ -17,20 +17,25 @@ namespace StandMate.UI
     /// </summary>
     internal sealed class SettingsForm : Form
     {
-        private const int FieldWidth = 92;
-        private const int ContentWidth = 470;
+        private const int FieldWidth = 100;
+        private const int ContentWidth = 540;
+        private const int SidebarWidth = 184;
+        private const int Width96 = 800, Height96 = 740;
+        /// <summary>Space between the sidebar and a page, and above it (px at 96 DPI).</summary>
+        private const int PageLeft = 29, PageTop = 26;
         private static readonly string[] Pages = { "Schedule", "Breaks", "Mates", "Popup", "Sensor", "Theme", "General" };
+        public static IReadOnlyList<string> PageNames => Pages;
 
         private readonly IAppHost _host;
         private readonly Timer _statusTimer;
-        private readonly List<Button> _nav = new List<Button>();
+        private readonly List<RoundButton> _nav = new List<RoundButton>();
         private Ui _ui;
         private DarkToolTip _tip;
         private bool _taskbarIdentity;
         private Panel _sidebar, _content;
         private Label _status;
-        private Label _updateLabel;
-        private ComboBox _versionCombo;
+        private TextBlock _updateLabel;
+        private DropDown _versionCombo;
         private bool _fillingVersions;
         private bool _shownListing;
         private List<Version> _shownVersions;
@@ -55,8 +60,10 @@ namespace StandMate.UI
             var screen = Screen.FromPoint(Cursor.Position);
             _ui = Ui.ForScreen(screen);
             Font = _ui.Text;
-            ClientSize = _ui.S(720, 580);
+            ClientSize = _ui.S(Width96, Height96);
             var wa = screen.WorkingArea;
+            if (Height > wa.Height) // a short screen: the page scrolls instead
+                ClientSize = new Size(ClientSize.Width, Math.Max(_ui.S(400), ClientSize.Height - (Height - wa.Height)));
             Location = new Point(wa.Left + Math.Max(0, (wa.Width - Width) / 2), wa.Top + Math.Max(0, (wa.Height - Height) / 2));
 
             _statusTimer = new Timer { Interval = 1000 };
@@ -96,7 +103,7 @@ namespace StandMate.UI
             _ui = new Ui(e.DeviceDpiNew / 96f);
             Font = _ui.Text;
             var loc = e.SuggestedRectangle.Location;
-            ClientSize = _ui.S(720, 580);
+            ClientSize = _ui.S(Width96, Height96);
             Location = loc;
             Build();
             old.Dispose();
@@ -111,8 +118,9 @@ namespace StandMate.UI
             _tip = new DarkToolTip(_ui.Small, _ui.Scale);
             BackColor = Theme.Bg;
 
-            _content = new Panel { Dock = DockStyle.Fill, Padding = _ui.P(28, 20, 24, 16), BackColor = Theme.Bg, AutoScroll = true };
-            _sidebar = new Panel { Dock = DockStyle.Left, Width = _ui.S(176), BackColor = Theme.Surface };
+            _content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, AutoScroll = true };
+            _content.HandleCreated += (s, e) => Native.SetWindowTheme(((Control)s).Handle, "DarkMode_Explorer", null);
+            _sidebar = new Panel { Dock = DockStyle.Left, Width = _ui.S(SidebarWidth), BackColor = Theme.Surface };
             Controls.Add(_content);
             Controls.Add(_sidebar);
             BuildSidebar();
@@ -149,9 +157,11 @@ namespace StandMate.UI
             if (Array.IndexOf(Pages, page) < 0) page = Pages[0];
             _page = page;
             foreach (var b in _nav) StyleNav(b, (string)b.Tag == page);
+            _content.AutoScrollPosition = Point.Empty;
 
             _content.SuspendLayout();
             _tip.RemoveAll();
+            InfoBubble.HideAll(this);
             foreach (Control c in _content.Controls.Cast<Control>().ToList()) c.Dispose();
             Control body;
             switch (page)
@@ -164,6 +174,9 @@ namespace StandMate.UI
                 case "General": body = BuildGeneral(); break;
                 default: body = BuildSchedule(); break;
             }
+            // Placed, not docked (a docked page would fill the width), with room around it.
+            body.Location = new Point(_ui.S(PageLeft), _ui.S(PageTop));
+            body.Padding = _ui.P(0, 0, 0, 28);
             _content.Controls.Add(body);
             _content.ResumeLayout(true);
         }
@@ -174,85 +187,116 @@ namespace StandMate.UI
         {
             _sidebar.Controls.Add(new Label
             {
-                Text = "StandMate", Font = _ui.Brand, ForeColor = Theme.Text, AutoSize = true, Location = new Point(_ui.S(18), _ui.S(20)),
+                Text = "StandMate", Font = _ui.Brand, ForeColor = Theme.Text, AutoSize = true, Location = new Point(_ui.S(20), _ui.S(22)),
             });
             _sidebar.Controls.Add(new Label
             {
-                Text = "立つ ・ 座る", Font = _ui.Text, ForeColor = Theme.Accent, AutoSize = true, Location = new Point(_ui.S(20), _ui.S(50)),
+                Text = "立つ ・ 座る", Font = _ui.Text, ForeColor = Theme.Accent, AutoSize = true, Location = new Point(_ui.S(22), _ui.S(56)),
             });
 
-            int y = _ui.S(92);
+            int y = _ui.S(104);
             foreach (var p in Pages)
             {
                 var page = p;
-                var b = new Button
+                var b = new RoundButton(_ui)
                 {
                     Text = page,
                     Tag = page,
-                    FlatStyle = FlatStyle.Flat,
-                    TextAlign = ContentAlignment.MiddleLeft,
-                    Padding = _ui.P(16, 0, 0, 0),
-                    Location = new Point(0, y),
-                    Size = _ui.S(176, 36),
+                    Nav = true,
+                    Backdrop = Theme.Surface,
+                    Padding = _ui.P(18, 0, 6, 0),
+                    Location = new Point(_ui.S(10), y),
+                    Size = new Size(_ui.S(SidebarWidth - 20), _ui.S(38)),
                     Cursor = Cursors.Hand,
-                    UseVisualStyleBackColor = false,
                     TabStop = false,
                 };
-                b.FlatAppearance.BorderSize = 0;
-                b.FlatAppearance.MouseOverBackColor = Theme.ControlHover;
-                b.FlatAppearance.MouseDownBackColor = Theme.Control;
                 b.Click += (s, e) => ShowPage(page);
-                b.Paint += (s, e) =>
-                {
-                    if ((string)b.Tag != _page) return;
-                    using (var br = new SolidBrush(Theme.Accent))
-                        e.Graphics.FillRectangle(br, 0, b.Height / 4, Math.Max(3, _ui.S(3)), b.Height / 2);
-                };
                 _nav.Add(b);
                 _sidebar.Controls.Add(b);
-                y += _ui.S(38);
+                y += _ui.S(42);
             }
 
+            // The countdown, at the bottom: what StandMate is doing right now.
             _status = new Label
             {
                 AutoSize = false,
                 Dock = DockStyle.Bottom,
-                Height = _ui.S(64),
-                Padding = _ui.P(20, 0, 12, 16),
+                Height = _ui.S(72),
+                Padding = _ui.P(20, 0, 12, 20),
                 TextAlign = ContentAlignment.BottomLeft,
                 ForeColor = Theme.Muted,
                 Font = _ui.Small,
                 Text = _host.StatusText(),
+                UseMnemonic = false,
             };
             _sidebar.Controls.Add(_status);
         }
 
-        private void StyleNav(Button b, bool selected)
+        private void StyleNav(RoundButton b, bool selected)
         {
-            b.BackColor = selected ? Theme.Control : Theme.Surface;
-            b.ForeColor = selected ? Theme.Text : Theme.Muted;
+            b.Selected = selected;
             b.Font = selected ? _ui.Semibold : _ui.Text;
-            b.Invalidate();
         }
 
         // ---------------- pages ----------------
 
+        /// <summary>Space between the line under a page's title and the first line of the page (px at 96 DPI).</summary>
+        private const int BelowTitleLine = 17;
+
+        /// <summary>A page: its title, a faint line, an optional intro.</summary>
         private FlowLayoutPanel Page(string title, string subtitle)
         {
             var col = _ui.Column();
-            col.Controls.Add(new Label { Text = title, Font = _ui.Heading, ForeColor = Theme.Text, AutoSize = true, Margin = _ui.P(0, 0, 0, 2) });
-            if (!string.IsNullOrEmpty(subtitle)) col.Controls.Add(_ui.Paragraph(subtitle, ContentWidth, 18));
-            else col.Controls.Add(new Label { AutoSize = false, Height = _ui.S(12), Margin = new Padding(0) });
+            var heading = _ui.Title(title);
+            heading.Margin = Padding.Empty;
+            col.Controls.Add(heading);
+            col.Controls.Add(_ui.Divider(ContentWidth, 14, BelowTitleLine));
+            if (!string.IsNullOrEmpty(subtitle)) col.Controls.Add(_ui.Paragraph(subtitle, ContentWidth, Ui.GapGroup));
             return col;
         }
 
-        private Label Field(string text) => _ui.Field(text, FieldWidth);
+        /// <summary>A faint line between two groups of rows.</summary>
+        private Control GroupDivider() => _ui.Divider(ContentWidth, Ui.GapGroup - Ui.GapRow, Ui.GapGroup);
 
-        private Control Indent(Control c)
+        /// <summary>A row and the note under it: the note sits close to its row, the next row a row's gap below.</summary>
+        private void AddWithNote(FlowLayoutPanel col, Control row, TextBlock note)
         {
-            c.Margin = new Padding(_ui.S(FieldWidth), 0, 0, _ui.S(6));
+            row.Margin = new Padding(row.Margin.Left, row.Margin.Top, row.Margin.Right, _ui.S(Ui.GapTight));
+            col.Controls.Add(row);
+            col.Controls.Add(Indent(note, Ui.GapRow));
+        }
+
+        /// <summary>A check box with an ⓘ after it.</summary>
+        private Control WithInfo(CheckBox check, string info)
+        {
+            var i = _ui.Info(info, check.GetPreferredSize(Size.Empty).Height);
+            i.Margin = new Padding(0, check.Margin.Top, 0, 0);
+            var row = _ui.Row(check, i);
+            row.Margin = Padding.Empty;
+            return row;
+        }
+
+        /// <summary>A check box beside a field name: centred on the row, level with the name.</summary>
+        private T Level<T>(T c) where T : Control
+        {
+            int top = Math.Max(0, (_ui.S(Ui.RowHeight) - c.GetPreferredSize(Size.Empty).Height) / 2);
+            c.Margin = new Padding(c.Margin.Left, top, c.Margin.Right, c.Margin.Bottom);
             return c;
         }
+
+        /// <summary>An ⓘ at the end of a row of controls, as tall as they are.</summary>
+        private InfoIcon RowInfo(string info) => _ui.Info(info, _ui.S(Ui.RowHeight));
+
+        private TextBlock Field(string text) => _ui.Field(text, FieldWidth);
+
+        private Control Indent(Control c, int bottom = Ui.GapRow)
+        {
+            c.Margin = new Padding(_ui.S(FieldWidth), 0, 0, _ui.S(bottom));
+            return c;
+        }
+
+        /// <summary>A muted line of text under a row, wrapped to the space beside the field names.</summary>
+        private TextBlock Note(string text = "") => _ui.Paragraph(text, ContentWidth - FieldWidth, Ui.GapRow);
 
         private void ScheduleChanged() => _host.SettingsChanged(true);
 
@@ -264,16 +308,14 @@ namespace StandMate.UI
             var combo = _ui.Combo(220);
             foreach (var m in ModeInfo.All) combo.Items.Add(m.Name);
             combo.SelectedIndex = Math.Max(0, Array.FindIndex(ModeInfo.All, m => m.Id == s.Mode));
-            var desc = _ui.Label(ModeInfo.Get(s.Mode).Description, muted: true);
+            var desc = Note(ModeInfo.Get(s.Mode).Description);
             var detail = _ui.Column();
-            detail.Margin = _ui.P(0, 12, 0, 6);
 
-            col.Controls.Add(_ui.Row(Field("Mode"), combo));
-            col.Controls.Add(Indent(desc));
+            AddWithNote(col, _ui.Row(Field("Mode"), combo), desc);
             col.Controls.Add(detail);
+            col.Controls.Add(GroupDivider());
             BuildStartWith(col);
             BuildAway(col);
-            col.Controls.Add(_ui.Paragraph("Changes apply right away and restart the current phase.", ContentWidth, 0, _ui.Small));
 
             BuildModeDetail(detail, s.Mode);
             combo.SelectedIndexChanged += (o, e) =>
@@ -297,7 +339,7 @@ namespace StandMate.UI
                 case ModeIds.Sequence:
                 {
                     var tb = _ui.TextBox(s.Sequence, 360);
-                    var msg = _ui.Label("", muted: true);
+                    var msg = Note();
                     void Validate(bool apply)
                     {
                         if (SequenceParser.TryParse(tb.Text, out var steps, out var err))
@@ -314,21 +356,19 @@ namespace StandMate.UI
                     }
                     tb.TextChanged += (o, e) => Validate(true);
                     Validate(false);
-                    p.Controls.Add(_ui.Row(Field("Steps"), tb));
-                    p.Controls.Add(Indent(msg));
-                    p.Controls.Add(Indent(_ui.Label("Example: sit 30, stand 10, sit 50, stand 10. It loops forever.", muted: true)));
+                    AddWithNote(p, _ui.Row(Field("Steps"), tb,
+                        RowInfo("Example: sit 30, stand 10, sit 50, stand 10. It loops forever.")), msg);
                     break;
                 }
                 case ModeIds.Clock:
                 {
-                    var hint = _ui.Label("", muted: true);
+                    var hint = Note();
                     void Hint() => hint.Text = $"Stand at :{s.ClockStandAt:00}, sit again at :{(s.ClockStandAt + s.ClockStandFor) % 60:00}, every hour.";
                     var at = _ui.Number(0, 59, s.ClockStandAt, 5, "", v => { s.ClockStandAt = v; Hint(); ScheduleChanged(); });
                     var dur = _ui.Number(1, 55, s.ClockStandFor, 5, " min", v => { s.ClockStandFor = v; Hint(); ScheduleChanged(); });
                     p.Controls.Add(_ui.Row(Field("Stand at"), at, _ui.Label("minutes past the hour", muted: true)));
-                    p.Controls.Add(_ui.Row(Field("Stand for"), dur));
                     Hint();
-                    p.Controls.Add(Indent(hint));
+                    AddWithNote(p, _ui.Row(Field("Stand for"), dur), hint);
                     break;
                 }
                 case ModeIds.Progressive:
@@ -350,15 +390,16 @@ namespace StandMate.UI
                     });
                     p.Controls.Add(_ui.Row(Field("Sit"), sit));
                     p.Controls.Add(_ui.Row(Field("Stand from"), start, _ui.Label("up to", muted: true), max));
-                    p.Controls.Add(_ui.Row(Field("Grow by"), step, _ui.Label("each cycle", muted: true)));
-                    p.Controls.Add(Indent(_ui.Label("Standing time starts over every day.", muted: true)));
+                    p.Controls.Add(_ui.Row(Field("Grow by"), step, _ui.Label("each cycle", muted: true),
+                        RowInfo("Standing time starts over every day.")));
                     break;
                 }
                 case ModeIds.Random:
                 {
                     p.Controls.Add(RangeRow("Sit", s.RandSitMin, s.RandSitMax, (a, b) => { s.RandSitMin = a; s.RandSitMax = b; }));
-                    p.Controls.Add(RangeRow("Stand", s.RandStandMin, s.RandStandMax, (a, b) => { s.RandStandMin = a; s.RandStandMax = b; }));
-                    p.Controls.Add(Indent(_ui.Label("Each phase picks a random length in its range.", muted: true)));
+                    var stand = RangeRow("Stand", s.RandStandMin, s.RandStandMax, (a, b) => { s.RandStandMin = a; s.RandStandMax = b; });
+                    stand.Controls.Add(RowInfo("Each phase picks a random length in its range."));
+                    p.Controls.Add(stand);
                     break;
                 }
                 default:
@@ -370,12 +411,14 @@ namespace StandMate.UI
                     var presets = _ui.Row(Field("Presets"));
                     foreach (var (a, b) in new[] { (45, 15), (30, 30), (50, 10), (20, 10) })
                     {
-                        presets.Controls.Add(_ui.Button($"{a} / {b}", (o, e) =>
+                        var preset = _ui.Button($"{a} / {b}", (o, e) =>
                         {
                             s.FixedSit = a; s.FixedStand = b;
                             sit.SetSilently(a); stand.SetSilently(b);
                             ScheduleChanged();
-                        }));
+                        });
+                        _tip.SetToolTip(preset, $"Sit {a} min, then stand {b} min");
+                        presets.Controls.Add(preset);
                     }
                     p.Controls.Add(presets);
                     break;
@@ -387,16 +430,13 @@ namespace StandMate.UI
         private void BuildStartWith(FlowLayoutPanel col)
         {
             var s = _host.Settings;
-            Button sit = null, stand = null;
+            RoundButton sit = null, stand = null;
             void Sync()
             {
                 foreach (var (b, on) in new[] { (sit, s.StartPhase == Phase.Sit), (stand, s.StartPhase == Phase.Stand) })
                 {
-                    b.BackColor = on ? Theme.Accent : Theme.Control;
-                    b.ForeColor = on ? Theme.Bg : Theme.Text;
+                    b.Accent = on;
                     b.Font = on ? _ui.Semibold : _ui.Text;
-                    b.FlatAppearance.BorderColor = on ? Theme.Accent : Theme.Border;
-                    b.FlatAppearance.MouseOverBackColor = on ? Theme.AccentHover : Theme.ControlHover;
                 }
             }
             void Pick(string value)
@@ -408,12 +448,10 @@ namespace StandMate.UI
             }
             sit = _ui.Button("座  Sitting", (o, e) => Pick("sit"));
             stand = _ui.Button("立  Standing", (o, e) => Pick("stand"));
-            sit.Margin = _ui.P(0, 0, 0, 0);
             Sync();
-            col.Controls.Add(_ui.Row(Field("Start with"), sit, stand));
-            col.Controls.Add(Indent(_ui.Paragraph(
+            col.Controls.Add(_ui.Row(Field("Start with"), sit, stand, RowInfo(
                 "Each time Windows starts or wakes from sleep/hibernation, a fresh cycle begins with this. " +
-                "On the clock follows the clock instead.", ContentWidth - FieldWidth, 10, _ui.Small)));
+                "On the clock follows the clock instead.")));
         }
 
         /// <summary>The "Away" section: pause on inactivity, after how long, and rewind vs. plain pause.</summary>
@@ -429,8 +467,9 @@ namespace StandMate.UI
 
             var afterRow = _ui.Row(_ui.Label("after", muted: true), minutes, _ui.Label("with no mouse or keyboard input", muted: true));
             var howRow = _ui.Row(how);
-            afterRow.Margin = new Padding(_ui.S(FieldWidth + 26), 0, 0, _ui.S(4));
-            howRow.Margin = new Padding(_ui.S(FieldWidth + 26), 0, 0, _ui.S(8));
+            // Under the check box's text (box 16 + its gap 10), like options that belong to it.
+            afterRow.Margin = new Padding(_ui.S(FieldWidth + 26), 0, 0, _ui.S(Ui.GapRow));
+            howRow.Margin = new Padding(_ui.S(FieldWidth + 26), 0, 0, _ui.S(Ui.GapRow));
             afterRow.Visible = howRow.Visible = s.PauseWhenAway;
 
             var check = _ui.Check("Pause the countdown when I'm away", s.PauseWhenAway, v =>
@@ -439,7 +478,7 @@ namespace StandMate.UI
                 afterRow.Visible = howRow.Visible = v;
                 _host.SettingsChanged(false);
             });
-            col.Controls.Add(_ui.Row(Field("Away"), check));
+            col.Controls.Add(_ui.Row(Field("Away"), Level(check)));
             col.Controls.Add(afterRow);
             col.Controls.Add(howRow);
         }
@@ -451,12 +490,13 @@ namespace StandMate.UI
 
             var detail = _ui.Column();
             detail.Visible = s.Breaks;
-            col.Controls.Add(_ui.Row(Field("Breaks"), _ui.Check("Remind me to take breaks", s.Breaks, v =>
+            var check = _ui.Check("Remind me to take breaks", s.Breaks, v =>
             {
                 s.Breaks = v;
                 detail.Visible = v;
                 _host.SettingsChanged(false);
-            })));
+            });
+            col.Controls.Add(_ui.Row(Field("Breaks"), Level(check)));
             col.Controls.Add(detail);
 
             // Mode, like on the Schedule page: the drop-down picks how breaks come, the rows below follow it.
@@ -468,11 +508,9 @@ namespace StandMate.UI
             var combo = _ui.Combo(220);
             foreach (var m in modes) combo.Items.Add(m.Name);
             combo.SelectedIndex = s.BreakEvery == BreakEveryIds.Switches ? 1 : 0;
-            var desc = _ui.Label(modes[combo.SelectedIndex].Description, muted: true);
+            var desc = Note(modes[combo.SelectedIndex].Description);
             var modeDetail = _ui.Column();
-            modeDetail.Margin = _ui.P(0, 12, 0, 0);
-            detail.Controls.Add(_ui.Row(Field("Mode"), combo));
-            detail.Controls.Add(Indent(desc));
+            AddWithNote(detail, _ui.Row(Field("Mode"), combo), desc);
             detail.Controls.Add(modeDetail);
 
             BuildBreakModeDetail(modeDetail);
@@ -486,10 +524,6 @@ namespace StandMate.UI
                 BuildBreakModeDetail(modeDetail);
                 modeDetail.ResumeLayout(true);
             };
-
-            detail.Controls.Add(Indent(_ui.Paragraph(
-                "Each mate has its own GIFs and sounds for the start and end of a break: see Mates. Mates without any " +
-                "play two default sounds. You can also take a break any time from the tray menu.", ContentWidth - FieldWidth, 0, _ui.Small)));
             return col;
         }
 
@@ -497,7 +531,7 @@ namespace StandMate.UI
         private void BuildBreakModeDetail(FlowLayoutPanel p)
         {
             var s = _host.Settings;
-            var hint = _ui.Paragraph("", ContentWidth - FieldWidth, 10, _ui.Small);
+            var hint = Note();
             string away = s.PauseWhenAway ? " Being away for at least a break's length counts as one." : "";
             if (s.BreakEvery == BreakEveryIds.Switches)
             {
@@ -514,9 +548,8 @@ namespace StandMate.UI
                 hint.Text = "Pauses don't count. The sit/stand countdown waits during the break, and a break that falls " +
                             "close to a switch takes its place." + away;
             }
-            p.Controls.Add(_ui.Row(Field("Length"),
-                _ui.Number(1, 60, s.BreakLength, 1, " min", v => { s.BreakLength = v; _host.SettingsChanged(false); })));
-            p.Controls.Add(Indent(hint));
+            AddWithNote(p, _ui.Row(Field("Length"),
+                _ui.Number(1, 60, s.BreakLength, 1, " min", v => { s.BreakLength = v; _host.SettingsChanged(false); })), hint);
         }
 
         private static string Ordinal(int n)
@@ -556,16 +589,27 @@ namespace StandMate.UI
             var list = new ListBox
             {
                 DrawMode = DrawMode.OwnerDrawFixed,
-                ItemHeight = _ui.S(32),
-                Size = _ui.S(300, 222),
+                ItemHeight = _ui.S(Ui.RowHeight + 4),
+                Size = _ui.S(320, 252),
                 BackColor = Theme.Surface,
                 ForeColor = Theme.Text,
                 Font = _ui.Text,
                 BorderStyle = BorderStyle.None,
                 IntegralHeight = false,
-                Margin = _ui.P(0, 0, 14, 0),
+                Margin = _ui.P(0, 0, Ui.GapRow, 0),
             };
             list.DrawItem += (o, e) => DrawMateItem(list, e);
+            list.HandleCreated += (o, e) => Native.SetWindowTheme(list.Handle, "DarkMode_Explorer", null);
+            // Rounded corners, like every other box.
+            list.SizeChanged += (o, e) =>
+            {
+                using (var path = Theme.RoundedRect(new RectangleF(0, 0, list.Width, list.Height), _ui.S(Ui.Radius)))
+                {
+                    var old = list.Region;
+                    list.Region = new Region(path);
+                    old?.Dispose();
+                }
+            };
 
             void Fill(string selectId = null)
             {
@@ -591,8 +635,8 @@ namespace StandMate.UI
             {
                 var b = _ui.Button(text, click, accent);
                 b.AutoSize = false;
-                b.Size = _ui.S(128, 30);
-                b.Margin = _ui.P(0, 0, 0, 6);
+                b.Size = _ui.S(140, Ui.RowHeight);
+                b.Margin = Padding.Empty;
                 return b;
             }
 
@@ -644,20 +688,31 @@ namespace StandMate.UI
             }));
             list.DoubleClick += (o, e) => Use();
 
-            col.Controls.Add(_ui.Row(list, buttons));
+            // The buttons spread evenly from the list's top edge to its bottom edge.
+            int count = buttons.Controls.Count;
+            int gap = Math.Max(_ui.S(Ui.GapTight), (list.Height - count * _ui.S(Ui.RowHeight)) / Math.Max(1, count - 1));
+            for (int i = 0; i < count - 1; i++) buttons.Controls[i].Margin = new Padding(0, 0, 0, gap);
+
+            var top = _ui.Row(list, buttons);
+            top.Margin = _ui.P(0, 0, 0, Ui.GapGroup);
+            col.Controls.Add(top);
+
+            // "Preview" just wide enough for itself, so its buttons start close to it; the row below lines up with them.
+            int previewWidth = TextRenderer.MeasureText("Preview", _ui.Text, Size.Empty, TextFormatFlags.NoPadding).Width + _ui.S(Ui.GapRow);
+            TextBlock PreviewLabel(string text) => new TextBlock(previewWidth, previewWidth, _ui.S(Ui.RowHeight))
+            {
+                Text = text, Font = _ui.Text, ForeColor = Theme.Muted, Margin = Padding.Empty,
+            };
             col.Controls.Add(_ui.Row(
-                Field("Preview"),
+                PreviewLabel("Preview"),
                 _ui.Button("立  Stand", (o, e) => { if (Selected() != null) _host.Preview(Selected().Cue(Phase.Stand)); }),
                 _ui.Button("座  Sit", (o, e) => { if (Selected() != null) _host.Preview(Selected().Cue(Phase.Sit)); }),
                 _ui.Button("Open mates folder", (o, e) => OpenFolder(MateStore.Root))));
             if (_host.Settings.Breaks)
                 col.Controls.Add(_ui.Row(
-                    Field(""),
-                    _ui.Button("休  Break starts", (o, e) => { if (Selected() != null) _host.Preview(Selected().BreakStartCue()); }),
+                    PreviewLabel(""),
+                    _ui.Button("休  Break starts", (o, e) => { if (Selected() != null) _host.Preview(Selected().BreakStartCue(), repeat: false); }),
                     _ui.Button("戻  Break ends", (o, e) => { if (Selected() != null) _host.Preview(Selected().BreakEndCue(Phase.Stand)); })));
-            col.Controls.Add(_ui.Paragraph(
-                "Any GIF (or PNG/JPG) works, with a WAV or MP3 sound. Files are copied into the mate's folder, " +
-                "so you can move or delete the originals.", ContentWidth, 0, _ui.Small));
 
             Fill();
             return col;
@@ -680,12 +735,12 @@ namespace StandMate.UI
                 using (var b = new SolidBrush(Theme.Accent))
                     g.FillEllipse(b, e.Bounds.Left + pad, e.Bounds.Top + (e.Bounds.Height - dot) / 2, dot, dot);
             }
-            var textRect = new Rectangle(e.Bounds.Left + pad * 2, e.Bounds.Top, e.Bounds.Width - pad * 3, e.Bounds.Height);
+            var textRect = new Rectangle(e.Bounds.Left + pad * 2, e.Bounds.Top + TextMetrics.CenterOffset(_ui.Text), e.Bounds.Width - pad * 3, e.Bounds.Height);
             TextRenderer.DrawText(g, m.Name, active ? _ui.Semibold : _ui.Text, textRect, Theme.Text,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
             if (active)
                 TextRenderer.DrawText(g, "in use", _ui.Small, textRect, Theme.Muted,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPadding);
         }
 
         private bool EditMate(Mate m, bool isNew)
@@ -720,34 +775,27 @@ namespace StandMate.UI
             col.Controls.Add(_ui.Row(Field("Screen"), screenCombo, _ui.Button("Identify", (o, e) => IdentifyOverlay.ShowAll())));
 
             // Position: 3x3 grid + drag-to-place
-            var grid = new TableLayoutPanel { ColumnCount = 3, RowCount = 3, AutoSize = true, Margin = _ui.P(0, 2, 16, 0), BackColor = Color.Transparent };
-            var cells = new List<Button>();
+            var grid = new TableLayoutPanel { ColumnCount = 3, RowCount = 3, AutoSize = true, Margin = _ui.P(0, 0, Ui.GapRow, 0), BackColor = Color.Transparent };
+            var cells = new List<RoundButton>();
             var posLabel = _ui.Label("", muted: true);
-            posLabel.Margin = _ui.P(0, 2, 0, 0);
             void SyncPosition()
             {
-                foreach (var c in cells)
-                {
-                    bool on = (string)c.Tag == s.Anchor;
-                    c.BackColor = on ? Theme.Accent : Theme.Control;
-                    c.FlatAppearance.BorderColor = on ? Theme.Accent : Theme.Border;
-                }
+                foreach (var c in cells) c.Accent = (string)c.Tag == s.Anchor;
                 posLabel.Text = s.Anchor == Anchors.Custom ? "Custom (dragged)" : Pretty(s.Anchor);
             }
             foreach (var a in Anchors.Grid)
             {
                 var anchor = a;
-                var cell = new Button
+                var cell = new RoundButton(_ui)
                 {
                     Tag = anchor,
-                    FlatStyle = FlatStyle.Flat,
-                    Size = _ui.S(30, 20),
-                    Margin = _ui.P(2, 2, 2, 2),
+                    Size = _ui.S(34, 22),
+                    Margin = _ui.P(0, 0, Ui.GapTight, Ui.GapTight),
                     Cursor = Cursors.Hand,
-                    UseVisualStyleBackColor = false,
                     TabStop = false,
+                    AccessibleName = Pretty(anchor),
                 };
-                cell.FlatAppearance.MouseOverBackColor = Theme.AccentHover;
+                _tip.SetToolTip(cell, Pretty(anchor));
                 cell.Click += (o, e) => { s.Anchor = anchor; SyncPosition(); _host.SettingsChanged(false); };
                 cells.Add(cell);
                 grid.Controls.Add(cell);
@@ -758,12 +806,14 @@ namespace StandMate.UI
                 SyncPosition();
                 SyncScreen();
             }));
-            place.Margin = _ui.P(0, 8, 0, 0);
+            place.Margin = _ui.P(0, Ui.GapTight, 0, 0);
             var posCol = _ui.Column();
             posCol.Controls.Add(posLabel);
             posCol.Controls.Add(place);
             SyncPosition();
-            col.Controls.Add(_ui.Row(Field("Position"), grid, posCol));
+            var position = _ui.Row(Field("Position"), grid, posCol);
+            position.Margin = _ui.P(0, 0, 0, Ui.GapRow - Ui.GapTight); // the grid's last cells already leave GapTight
+            col.Controls.Add(position);
 
             // Size & sound
             col.Controls.Add(_ui.Row(Field("Width"),
@@ -774,20 +824,29 @@ namespace StandMate.UI
                 _ui.Button("Test", (o, e) => _host.TestSound(_host.ActiveMate?.SoundPath(Phase.Stand)))));
 
             var checks = _ui.Column();
-            checks.Controls.Add(_ui.Check("Repeat the sound every few seconds until I click", s.RepeatSound,
-                v => { s.RepeatSound = v; _host.SettingsChanged(false); }));
-            var fullscreen = _ui.Check("Disable reminders when in fullscreen mode", s.WaitForFullscreen,
-                v => { s.WaitForFullscreen = v; _host.SettingsChanged(false); });
-            _tip.SetToolTip(fullscreen,
-                "While a game, a video or a presentation fills the screen, no popup or sound interrupts it.\r\n\r\n" +
+            // Reads as one sentence: "Repeat the sound every [8 s] until I click".
+            var repeatEvery = _ui.Number(RepeatDelay.Min, RepeatDelay.Max, RepeatDelay.Snap(s.RepeatSeconds), 1, " s",
+                v => { s.RepeatSeconds = v; _host.SettingsChanged(false); });
+            repeatEvery.StepRule = RepeatDelay.Step; // type any value; −/+ go by 1 up to 10, then by 5
+            repeatEvery.Width = _ui.S(104); // "60 s" at most
+            var repeatCheck = Level((_ui.Check("Repeat the sound every", s.RepeatSound,
+                v => { s.RepeatSound = v; _host.SettingsChanged(false); })));
+            repeatCheck.Margin = new Padding(repeatCheck.Margin.Left, repeatCheck.Margin.Top, 0, 0);
+            var repeat = _ui.Row(repeatCheck, repeatEvery, _ui.Label("until I click"));
+            repeat.Margin = _ui.P(0, 0, 0, Ui.GapTight);
+            checks.Controls.Add(repeat);
+            checks.Controls.Add(WithInfo((_ui.Check("Disable reminders when in fullscreen mode", s.WaitForFullscreen,
+                v => { s.WaitForFullscreen = v; _host.SettingsChanged(false); })),
+                "While a game, a video or a presentation fills the screen, no popup or sound interrupts it.\n" +
                 "The timer keeps running. A reminder that comes due in the meantime waits, and shows as soon as you " +
-                "leave fullscreen.\r\n\r\n" +
-                "Off by default: games are exactly when people forget to move.");
-            checks.Controls.Add(fullscreen);
-            col.Controls.Add(_ui.Row(Field("Behaviour"), checks));
+                "leave fullscreen.\n" +
+                "Off by default: games are exactly when people forget to move."));
+            var behaviour = _ui.Row(Field("Behaviour"), checks);
+            behaviour.Margin = _ui.P(0, 0, 0, Ui.GapGroup - 5);
+            col.Controls.Add(behaviour);
 
-            col.Controls.Add(_ui.Row(Field(""),
-                _ui.Button("Preview popup", (o, e) => { if (_host.ActiveMate != null) _host.Preview(_host.ActiveMate.Cue(Phase.Stand)); }, accent: true)));
+            col.Controls.Add(Indent(_ui.Row(
+                _ui.Button("Preview popup", (o, e) => { if (_host.ActiveMate != null) _host.Preview(_host.ActiveMate.Cue(Phase.Stand)); }, accent: true)), 0));
             return col;
         }
 
@@ -819,8 +878,8 @@ namespace StandMate.UI
             }
 
             var combo = _ui.Combo(220, ItemFont);
-            combo.MaxDropDownItems = 14;
-            combo.Items.AddRange(families.Cast<object>().ToArray());
+            combo.MaxVisibleItems = 12;
+            combo.Items.AddRange(families);
             combo.SelectedIndex = Math.Max(0, families.FindIndex(n => string.Equals(n, s.PopupFont, StringComparison.OrdinalIgnoreCase)));
             combo.SelectedIndexChanged += (o, e) =>
             {
@@ -855,21 +914,37 @@ namespace StandMate.UI
                 if (on && watch == null) watch = sensor.Watch();
                 else if (!on && watch != null) { watch.Dispose(); watch = null; }
             }
-            col.Controls.Add(_ui.Row(Field("Sensor"), _ui.Check("Use a desk height sensor", s.Sensor, v =>
+            col.Controls.Add(_ui.Row(Field("Sensor"), Level(_ui.Check("Use a desk height sensor", s.Sensor, v =>
             {
                 s.Sensor = v;
                 detail.Visible = v;
                 _host.SettingsChanged(false);
                 Watch(v);
-            })));
+            }))));
             col.Controls.Add(detail);
 
+            // Now, Standing and Sitting together on the left, a faint line above and below them; beside them a vertical
+            // gauge as tall as all three, like a ruler: higher heights higher up (so Standing is above Sitting). It
+            // shows the ranges set here; the calibration dialog has the same gauge lying down.
+            const int rowsWidth = ContentWidth - DeskGauge.VerticalWidth - Ui.GapInline;
+            const int cellPadding = 20; // above and below each row, so the gauge beside them is about 216 px
+            var rows = _ui.Column();
+            var gauge = new DeskGauge(_ui, s, vertical: true) { Margin = _ui.P(Ui.GapInline + 10, cellPadding / 2, 0, 0) };
+            int GaugeHeight() => rows.Height - _ui.S(cellPadding); // clear of the lines above and below
+            rows.SizeChanged += (o, e) => gauge.Height = GaugeHeight(); // the status can wrap onto a second line
+
             // Live: what the sensor says right now.
-            var status = _ui.Label("");
-            status.MaximumSize = new Size(_ui.S(ContentWidth - FieldWidth), 0);
-            var gauge = new DeskGauge(_ui, s, ContentWidth - FieldWidth - 10);
-            detail.Controls.Add(_ui.Row(Field("Now"), status));
-            detail.Controls.Add(Indent(gauge));
+            // The height in the theme's colour, then the rest ("· sitting height · on COM8") in the normal text colour.
+            var height = new TextBlock(_ui.S(120), 0, _ui.S(Ui.RowHeight))
+            {
+                Font = _ui.Text, ForeColor = Theme.Accent, Margin = _ui.P(0, 0, 4, 0), Visible = false,
+            };
+            var status = new TextBlock(_ui.S(rowsWidth - FieldWidth), 0, _ui.S(Ui.RowHeight))
+            {
+                Font = _ui.Text, ForeColor = Theme.Text, Margin = Padding.Empty,
+            };
+            var nowRow = _ui.Row(Field("Now"), height, status);
+            rows.Controls.Add(nowRow);
 
             // Port: found automatically (the ESP32 board), or picked.
             var port = _ui.Combo(240);
@@ -878,7 +953,6 @@ namespace StandMate.UI
             void FillPorts()
             {
                 filling = true;
-                port.BeginUpdate();
                 port.Items.Clear();
                 ports.Clear();
                 port.Items.Add("Find it automatically");
@@ -894,11 +968,11 @@ namespace StandMate.UI
                 }
                 int i = s.SensorPort == null ? -1 : ports.FindIndex(p => string.Equals(p, s.SensorPort, StringComparison.OrdinalIgnoreCase));
                 port.SelectedIndex = i + 1;
-                port.EndUpdate();
+                port.Invalidate();
                 filling = false;
             }
             FillPorts();
-            port.DropDown += (o, e) => FillPorts();
+            port.Opening += (o, e) => FillPorts();
             port.SelectedIndexChanged += (o, e) =>
             {
                 if (filling) return;
@@ -918,19 +992,28 @@ namespace StandMate.UI
                 gauge.Invalidate();
             }
             NumberBox Cm(int value, Action<int> set) =>
-                _ui.Number(SensorRange.MinMm, SensorRange.MaxMm, value, 10, " cm", v => Ranges(() => set(v)), decimals: 1);
+                _ui.Number(SensorRange.RangeMinMm, SensorRange.RangeMaxMm, value, 10, " cm", v => Ranges(() => set(v)), decimals: 1);
             sitLo = Cm(s.SitMinMm, v => s.SitMinMm = v);
             sitHi = Cm(s.SitMaxMm, v => { s.SitMaxMm = v; if (s.SitMinMm > v) s.SitMinMm = v; });
             standLo = Cm(s.StandMinMm, v => { s.StandMinMm = v; if (s.StandMaxMm < v) s.StandMaxMm = v; });
             standHi = Cm(s.StandMaxMm, v => s.StandMaxMm = v);
-            detail.Controls.Add(_ui.Row(Field("Sitting"), sitLo, _ui.Label("to", muted: true), sitHi));
-            detail.Controls.Add(_ui.Row(Field("Standing"), standLo, _ui.Label("to", muted: true), standHi));
-            detail.Controls.Add(Indent(_ui.Paragraph(
-                "Heights as your desk's display shows them. Anything in between counts as neither, e.g. while the desk " +
-                "is moving. The desk has to stay in a range for a moment before it counts.", ContentWidth - FieldWidth, 8, _ui.Small)));
+            var standing = _ui.Row(Field("Standing"), standLo, _ui.Label("to", muted: true), standHi, RowInfo(
+                "Heights as your desk's display shows them. Anything in between " +
+                "counts as neither, e.g. while the desk is moving. The desk has to stay in a range for a moment before " +
+                "it counts."));
+            var sitting = _ui.Row(Field("Sitting"), sitLo, _ui.Label("to", muted: true), sitHi);
+            rows.Controls.Add(standing);
+            rows.Controls.Add(sitting);
+            nowRow.Margin = standing.Margin = sitting.Margin = _ui.P(0, cellPadding, 0, cellPadding);
+            gauge.Height = rows.GetPreferredSize(Size.Empty).Height - _ui.S(cellPadding);
+            var block = _ui.Row(rows, gauge);
+            block.Margin = Padding.Empty;
+            detail.Controls.Add(_ui.Divider(ContentWidth, 0, 0));
+            detail.Controls.Add(block);
+            detail.Controls.Add(_ui.Divider(ContentWidth, 0, Ui.GapRow));
 
             // Behaviour.
-            var hint = _ui.Paragraph("", ContentWidth - FieldWidth, 8, _ui.Small);
+            var hint = Note();
             void Hint() => hint.Text =
                 (s.SensorAlways
                     ? "StandMate follows your desk: raising or lowering it switches between sitting and standing, even " +
@@ -940,40 +1023,45 @@ namespace StandMate.UI
                     ? "A reminder goes away by itself once the desk reaches the height it asks for."
                     : "Reminders stay until you click them, as without a sensor.");
             var checks = _ui.Column();
-            checks.Controls.Add(_ui.Check("Sensor always reads height", s.SensorAlways, v =>
+            checks.Controls.Add(Level((_ui.Check("Sensor always reads height", s.SensorAlways, v =>
             {
                 s.SensorAlways = v;
                 Hint();
                 _host.SettingsChanged(false);
-            }));
-            checks.Controls.Add(_ui.Check("Dismiss reminders automatically by the desk's height", s.SensorAutoDismiss, v =>
+            }))));
+            checks.Controls.Add((_ui.Check("Dismiss reminders automatically by the desk's height", s.SensorAutoDismiss, v =>
             {
                 s.SensorAutoDismiss = v;
                 Hint();
                 _host.SettingsChanged(false);
-            }));
-            detail.Controls.Add(_ui.Row(Field("Behaviour"), checks));
+            })));
             Hint();
-            detail.Controls.Add(Indent(hint));
+            AddWithNote(detail, _ui.Row(Field("Behaviour"), checks), hint);
 
             // Calibration.
             var calibrated = _ui.Label(s.SensorCalibrated ? "Calibrated" : "Not calibrated yet", muted: true);
-            detail.Controls.Add(_ui.Row(Field("Calibration"), _ui.Button("Calibrate…", (o, e) =>
+            var calibration = _ui.Row(Field("Calibration"), _ui.Button("Calibrate…", (o, e) =>
             {
                 using (var f = new SensorCalibrationForm(_host, _ui.Scale))
                     if (f.ShowDialog(this) == DialogResult.OK) RefreshPage();
-            }), calibrated));
-            detail.Controls.Add(Indent(_ui.Paragraph(
-                "Makes the heights here match your desk's display. Until then they're the sensor's own distance.",
-                ContentWidth - FieldWidth, 8, _ui.Small)));
-            detail.Controls.Add(Indent(_ui.Paragraph(
-                "The sensor is read over USB only: StandMate just listens to the board, and nothing leaves your PC.",
-                ContentWidth - FieldWidth, 0, _ui.Small)));
+            }), calibrated, RowInfo(
+                "Makes the heights here match your desk's display. Until then they're the sensor's own distance."));
+            calibration.Margin = _ui.P(0, Ui.GapGroup - Ui.GapRow, 0, 0); // a group of its own, after the behaviour note
+            detail.Controls.Add(calibration);
 
             void Live()
             {
                 if (status.IsDisposed) return;
-                status.Text = sensor.State == SensorState.Off ? "Starting…" : sensor.StatusText();
+                string text = sensor.State == SensorState.Off ? "Starting…" : sensor.StatusText();
+                string cm = sensor.Height is double h ? DeskFormat.Cm(h) : null;
+                bool split = cm != null && text.StartsWith(cm, StringComparison.Ordinal);
+                height.Visible = split;
+                if (split)
+                {
+                    height.Text = cm;
+                    text = text.Substring(cm.Length).TrimStart(); // "· sitting height · on COM8"
+                }
+                status.Text = text;
                 status.ForeColor = sensor.Raw.HasValue ? Theme.Text : Theme.Muted;
                 gauge.Show(sensor.Height, sensor.Steady);
             }
@@ -987,64 +1075,55 @@ namespace StandMate.UI
         private Control BuildTheme()
         {
             var s = _host.Settings;
-            var col = Page("Theme", "The colours of this window and its icon, the popups, the menus and the tray icons.");
-
-            var grid = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = true,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MaximumSize = new Size(_ui.S(ContentWidth), 0),
-                Margin = _ui.P(0, 0, 0, 8),
-                BackColor = Color.Transparent,
-            };
+            var col = Page("Theme", null);
             foreach (var p in Palette.All)
             {
                 var palette = p;
-                var card = new ThemeCard(_ui, palette, palette.Id == s.ThemeId) { Margin = _ui.P(0, 0, 10, 10) };
+                var card = new ThemeCard(_ui, palette, palette.Id == s.ThemeId)
+                {
+                    Size = _ui.S(300, 64),
+                    Margin = _ui.P(0, 0, 0, Ui.GapRow),
+                };
                 card.Click += (o, e) =>
                 {
                     if (s.ThemeId == palette.Id) return;
                     s.ThemeId = palette.Id;
                     _host.SettingsChanged(false); // applies the theme and redraws this window
                 };
-                grid.Controls.Add(card);
+                col.Controls.Add(card);
             }
-            col.Controls.Add(grid);
-            col.Controls.Add(_ui.Paragraph(
-                "The tray icon shows 座 while you sit, 立 while you stand and 休 on a break, greyed out while paused or away.",
-                ContentWidth, 0, _ui.Small));
             return col;
         }
 
         private Control BuildGeneral()
         {
             var col = Page("General", null);
-            col.Controls.Add(_ui.Check("Start StandMate when I sign in to Windows", Autostart.IsEnabled, Autostart.Set));
-            col.Controls.Add(_ui.Paragraph(
+            var start = WithInfo(_ui.Check("Start StandMate when I sign in to Windows", Autostart.IsEnabled, Autostart.Set),
                 "Closing this window keeps StandMate running in the tray: click the ^ arrow next to the clock to find it. " +
-                "Use Quit in its menu to exit completely.", ContentWidth, 14));
+                "Use Quit in its menu to exit completely.");
+            start.Margin = _ui.P(0, 0, 0, Ui.GapRow);
+            col.Controls.Add(start);
             col.Controls.Add(_ui.Row(_ui.Button("Open settings folder", (o, e) => OpenFolder(Settings.DataDir))));
 
             BuildUpdates(col);
 
-            col.Controls.Add(new Label { Text = "About", Font = _ui.Semibold, ForeColor = Theme.Text, AutoSize = true, Margin = _ui.P(0, 14, 0, 6) });
+            col.Controls.Add(_ui.SectionTitle("Privacy"));
             col.Controls.Add(_ui.Paragraph(
                 "No telemetry, no accounts. StandMate only goes online when you press Check for updates or Update now, " +
                 "or open the version list, and then only to download from its GitHub releases.", ContentWidth));
             col.Controls.Add(_ui.Paragraph(
                 "Away detection only asks Windows when the last input happened. It never sees which keys you press " +
-                "or where your mouse is, and nothing is recorded.", ContentWidth));
-            col.Controls.Add(_ui.Paragraph(
-                "Sounds: \"Interface Sounds\" by Kenney (kenney.nl), CC0.", ContentWidth));
+                "or where your mouse is, and nothing is recorded.", ContentWidth, Ui.GapRow));
+
+            col.Controls.Add(_ui.SectionTitle("Credits"));
+            col.Controls.Add(_ui.Bullet("Sounds: \"Interface Sounds\" by Kenney (kenney.nl), CC0.", ContentWidth, 0));
             return col;
         }
 
         private void BuildUpdates(FlowLayoutPanel col)
         {
             var u = _host.Updater;
-            col.Controls.Add(new Label { Text = "Updates", Font = _ui.Semibold, ForeColor = Theme.Text, AutoSize = true, Margin = _ui.P(0, 14, 0, 6) });
+            col.Controls.Add(_ui.SectionTitle("Updates"));
 
             Button action;
             if (u.Stage == UpdateStage.Available)
@@ -1054,10 +1133,9 @@ namespace StandMate.UI
             action.Enabled = !u.Busy;
 
             // The version in use; opening it lists older releases to go back to (fetched only then).
-            _versionCombo = _ui.Combo(140);
-            _versionCombo.DropDownWidth = _ui.S(230);
+            _versionCombo = _ui.Combo(230);
             _versionCombo.Enabled = !u.Busy || u.Listing;
-            _versionCombo.DropDown += (o, e) =>
+            _versionCombo.Opening += (o, e) =>
             {
                 if (u.OlderVersions == null && !u.Busy && u.CanGoBack) u.ListOlderVersions();
             };
@@ -1066,9 +1144,10 @@ namespace StandMate.UI
                 if (_fillingVersions || _versionCombo.SelectedIndex <= 0) return;
                 int i = _versionCombo.SelectedIndex - 1;
                 var versions = u.OlderVersions;
+                var list = _versionCombo;
                 BeginInvoke(new Action(() =>
                 {
-                    if (IsDisposed || _versionCombo.IsDisposed) return;
+                    if (IsDisposed || list.IsDisposed) return;
                     FillVersionCombo(); // the box always shows the version in use
                     if (versions != null && i < versions.Count) ConfirmRevert(versions[i]);
                 }));
@@ -1080,7 +1159,7 @@ namespace StandMate.UI
                 row.Controls.Add(_ui.Button("Cancel", (o, e) => u.Cancel()));
             col.Controls.Add(row);
 
-            _updateLabel = _ui.Paragraph(u.Stage == UpdateStage.Idle ? "" : u.Message, ContentWidth, 6);
+            _updateLabel = _ui.Paragraph(u.Stage == UpdateStage.Idle ? "" : u.Message, ContentWidth, Ui.GapRow);
             _updateLabel.Visible = u.Stage != UpdateStage.Idle;
             col.Controls.Add(_updateLabel);
 
@@ -1088,12 +1167,12 @@ namespace StandMate.UI
             {
                 if (u.OfferIsMajor)
                     col.Controls.Add(_ui.Paragraph(
-                        "This is a major update: your settings and mates are kept, but the timer starts fresh.", ContentWidth, 6));
+                        "This is a major update: your settings and mates are kept, but the timer starts fresh.", ContentWidth, Ui.GapRow));
                 else
                     col.Controls.Add(_ui.Paragraph(
-                        "Your settings, mates and the current timer are kept.", ContentWidth, 6));
+                        "Your settings, mates and the current timer are kept.", ContentWidth, Ui.GapRow));
                 if (!string.IsNullOrWhiteSpace(u.Offer.Notes))
-                    col.Controls.Add(_ui.Paragraph(u.Offer.Notes.Trim(), ContentWidth, 6));
+                    col.Controls.Add(_ui.Paragraph(u.Offer.Notes.Trim(), ContentWidth, Ui.GapRow));
             }
         }
 
@@ -1104,16 +1183,16 @@ namespace StandMate.UI
             _fillingVersions = true;
             try
             {
-                _versionCombo.BeginUpdate();
                 _versionCombo.Items.Clear();
                 _versionCombo.Items.Add($"Version {u.Current}");
-                if (!u.CanGoBack) _versionCombo.Items.Add("Going back isn't available in this build");
+                if (!u.CanGoBack) _versionCombo.Items.Add("Can't go back in this build");
                 else if (u.Listing) _versionCombo.Items.Add("Looking for older versions…");
+                else if (u.ListFailed && u.OlderVersions == null) _versionCombo.Items.Add("Couldn't get the list of versions");
                 else if (u.OlderVersions?.Count == 0) _versionCombo.Items.Add("No older versions");
                 else if (u.OlderVersions != null)
                     foreach (var v in u.OlderVersions) _versionCombo.Items.Add($"Go back to {v}");
                 _versionCombo.SelectedIndex = 0;
-                _versionCombo.EndUpdate();
+                _versionCombo.Invalidate();
             }
             finally { _fillingVersions = false; }
             _shownListing = u.Listing;
@@ -1149,13 +1228,9 @@ namespace StandMate.UI
             else if (u.Stage == _shownStage && _versionCombo != null && !_versionCombo.IsDisposed &&
                      (u.Listing != _shownListing || !ReferenceEquals(u.OlderVersions, _shownVersions)))
             {
-                bool open = _versionCombo.DroppedDown;
                 FillVersionCombo();
-                if (open)
-                {
-                    _versionCombo.DroppedDown = false; // reopen so the list fits its new items
-                    _versionCombo.DroppedDown = true;
-                }
+                _versionCombo.Enabled = !u.Busy || u.Listing;
+                _versionCombo.Reopen(); // so the open list fits its new items
             }
             else
                 RefreshPage();
@@ -1163,9 +1238,14 @@ namespace StandMate.UI
 
         // ---------------- helpers ----------------
 
-        /// <summary>A clickable preview of one theme, drawn in that theme's own colours with its tray icons.</summary>
+        /// <summary>
+        /// A clickable preview of one theme, drawn in that theme's own colours with its tray icons. The one in use has
+        /// an accent outline.
+        /// </summary>
         private sealed class ThemeCard : Control
         {
+            private const TextFormatFlags Flags = TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding |
+                                                  TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
             private readonly Ui _ui;
             private readonly Palette _p;
             private readonly bool _selected;
@@ -1177,9 +1257,8 @@ namespace StandMate.UI
                 _ui = ui; _p = p; _selected = selected;
                 SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                          ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-                Size = ui.S(225, 64);
                 Cursor = selected ? Cursors.Default : Cursors.Hand;
-                int icon = ui.S(24);
+                int icon = ui.S(26);
                 _sit = TrayIcons.Render(Phase.Sit.Kanji(), p.Accent, p.Bg, icon);
                 _stand = TrayIcons.Render(Phase.Stand.Kanji(), p.Accent, p.Bg, icon);
                 AccessibleName = p.Name + (selected ? " (in use)" : "");
@@ -1189,6 +1268,10 @@ namespace StandMate.UI
             protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
             protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
 
+            /// <summary>Pixels from the top of a line of text to its baseline (the app's fonts are pixel-sized).</summary>
+            private static int Ascent(Font f) =>
+                (int)Math.Round(f.Size * f.FontFamily.GetCellAscent(f.Style) / f.FontFamily.GetEmHeight(f.Style));
+
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics;
@@ -1196,29 +1279,28 @@ namespace StandMate.UI
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 float bw = _selected ? Math.Max(2f, _ui.Scale * 2f) : 1f;
                 var r = new RectangleF(bw / 2, bw / 2, Width - bw - 0.5f, Height - bw - 0.5f);
-                using (var path = Theme.RoundedRect(r, _ui.S(6)))
+                using (var path = Theme.RoundedRect(r, _ui.S(Ui.Radius + 2)))
                 {
                     using (var b = new SolidBrush(_hover && !_selected ? _p.Control : _p.Surface)) g.FillPath(b, path);
                     using (var pen = new Pen(_selected ? _p.Accent : _hover ? _p.ControlHover : _p.Border, bw)) g.DrawPath(pen, path);
                 }
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
 
-                int pad = _ui.S(14), gap = _ui.S(6);
+                int pad = _ui.S(16), gap = _ui.S(6);
                 int iy = (Height - _sit.Height) / 2;
                 g.DrawImage(_sit, pad, iy, _sit.Width, _sit.Height);
                 g.DrawImage(_stand, pad + _sit.Width + gap, iy, _stand.Width, _stand.Height);
 
-                const TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-                int tx = pad + _sit.Width * 2 + gap + _ui.S(14), tw = Width - tx - pad;
-                var nameSize = TextRenderer.MeasureText(g, _p.Name, _ui.Semibold, Size.Empty, TextFormatFlags.NoPrefix);
-                var subSize = TextRenderer.MeasureText(g, "Ag", _ui.Small, Size.Empty, TextFormatFlags.NoPrefix);
-                int ty = (Height - nameSize.Height - subSize.Height) / 2;
-                TextRenderer.DrawText(g, _p.Name, _ui.Semibold, new Rectangle(tx, ty, tw, nameSize.Height), Theme.Text, flags);
-                TextRenderer.DrawText(g, _p.Kanji, _ui.Small,
-                    new Rectangle(tx + nameSize.Width, ty, Math.Max(0, tw - nameSize.Width), nameSize.Height), _p.Accent,
-                    flags | TextFormatFlags.VerticalCenter);
-                TextRenderer.DrawText(g, _selected ? "In use" : _p.Description, _ui.Small,
-                    new Rectangle(tx, ty + nameSize.Height, tw, subSize.Height), Theme.Muted, flags);
+                int tx = pad + _sit.Width * 2 + gap + _ui.S(16), right = Width - pad;
+                int nameH = _ui.Semibold.Height, subH = _ui.Small.Height, lineGap = _ui.S(3);
+                int ty = (Height - nameH - lineGap - subH) / 2 + TextMetrics.CenterOffset(_ui.Semibold);
+                TextRenderer.DrawText(g, _p.Name, _ui.Semibold, new Rectangle(tx, ty, Math.Max(0, right - tx), nameH), Theme.Text, Flags);
+                // The kanji right after the name, on the same baseline, in the theme's colour.
+                int kx = tx + TextRenderer.MeasureText(g, _p.Name, _ui.Semibold, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width + _ui.S(8);
+                int ky = ty + Ascent(_ui.Semibold) - Ascent(_ui.Small);
+                TextRenderer.DrawText(g, _p.Kanji, _ui.Small, new Rectangle(kx, ky, Math.Max(0, right - kx), _ui.Small.Height), _p.Accent, Flags);
+                TextRenderer.DrawText(g, _p.Description, _ui.Small,
+                    new Rectangle(tx, ty + nameH + lineGap, Math.Max(0, right - tx), subH), Theme.Muted, Flags);
             }
 
             protected override void Dispose(bool disposing)

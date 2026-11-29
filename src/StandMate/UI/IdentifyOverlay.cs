@@ -65,8 +65,7 @@ namespace StandMate.UI
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            TextRenderer.DrawText(e.Graphics, _text, _font, ClientRectangle, Theme.Accent,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            Theme.DrawCentered(e.Graphics, _text, _font, ClientRectangle, Theme.Accent);
         }
 
         protected override void Dispose(bool disposing)
