@@ -25,8 +25,8 @@ namespace StandMate.Core
         public const string Minty = "minty";
         public const string Lavender = "lavender";
         public const string Sky = "sky";
-        public const string Amber = "amber";
-        public static readonly string[] All = { Sakura, Minty, Lavender, Sky, Amber };
+        public const string Lemon = "amber"; // the theme was called Amber at first; the saved id stays, so people keep it
+        public static readonly string[] All = { Sakura, Minty, Lavender, Sky, Lemon };
     }
 
     public static class PopupText

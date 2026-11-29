@@ -46,10 +46,10 @@ namespace StandMate.UI
             },
             new Palette
             {
-                Id = ThemeIds.Amber, Name = "Amber", Kanji = "柚子", Description = "Warm yuzu amber",
+                Id = ThemeIds.Lemon, Name = "Lemon", Kanji = "檸檬", Description = "Fresh lemon yellow",
                 Bg = Theme.Hex(0x1F1D1B), Surface = Theme.Hex(0x292724), Control = Theme.Hex(0x33302C),
                 ControlHover = Theme.Hex(0x3E3A35), Border = Theme.Hex(0x48443E),
-                Accent = Theme.Hex(0xE8BE7E), AccentHover = Theme.Hex(0xEECD99),
+                Accent = Theme.Hex(0xE6D27A), AccentHover = Theme.Hex(0xEEDE98),
             },
         };
 
@@ -175,6 +175,7 @@ namespace StandMate.UI
             void StyleItem(ToolStripItem item)
             {
                 if (item is ToolStripSeparator sep) { sep.Margin = new Padding(0, h, 0, h); return; }
+                if (item is ToolStripControlHost) return; // sized by its control (padding would shrink e.g. a MenuIconBar)
                 int pad = (int)Math.Round(S(menu, 5));
                 item.Padding = new Padding(0, pad, 0, pad);
                 if (item is ToolStripMenuItem mi && mi.HasDropDown) Style(mi.DropDown, menu.Renderer as DarkMenuRenderer);

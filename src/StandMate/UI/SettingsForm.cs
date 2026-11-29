@@ -33,6 +33,7 @@ namespace StandMate.UI
         private DarkToolTip _tip;
         private bool _taskbarIdentity;
         private Panel _sidebar, _content;
+        private Bitmap _sidebarArt; // the sidebar's watermark, if the theme has one
         private Label _status;
         private TextBlock _updateLabel;
         private DropDown _versionCombo;
@@ -128,25 +129,29 @@ namespace StandMate.UI
             ResumeLayout(true);
         }
 
-        /// <summary>The theme changed: redraw everything in it (after the click that changed it has finished).</summary>
-        public void ThemeChanged()
+        /// <summary>The page shown.</summary>
+        public string CurrentPage => _page;
+
+        /// <summary>
+        /// Takes <paramref name="old"/>'s place (after a theme change): the same spot, drawn completely while still
+        /// hidden (DWM cloaking), then shown and the old one closed, with no open or close animation, so the switch
+        /// is one clean change rather than a window repainting piece by piece.
+        /// </summary>
+        public void ShowInPlaceOf(SettingsForm old)
         {
-            BeginInvoke(new Action(() =>
-            {
-                if (IsDisposed) return;
-                if (IsHandleCreated) Theme.DarkTitleBar(Handle);
-                Icon = AppIcon.Current; // the title bar and Alt+Tab follow right away
-                Build();
-                // The taskbar identity is set as the window is created (OnHandleCreated), and the taskbar doesn't
-                // follow later icon changes: a new window handle gets a new button in the new colours. The controls
-                // and the page stay.
-                if (IsHandleCreated && Visible)
-                {
-                    bool wasActive = ActiveForm == this;
-                    RecreateHandle();
-                    if (wasActive) Activate();
-                }
-            }));
+            bool wasActive = ActiveForm == old;
+            StartPosition = FormStartPosition.Manual;
+            Location = old.Location;
+            int on = 1, off = 0;
+            Native.DwmSetWindowAttribute(Handle, Native.DWMWA_TRANSITIONS_FORCEDISABLED, ref on, sizeof(int));
+            Native.DwmSetWindowAttribute(Handle, Native.DWMWA_CLOAK, ref on, sizeof(int));
+            Show();
+            Refresh(); // every control painted now, while cloaked
+            Native.DwmSetWindowAttribute(Handle, Native.DWMWA_CLOAK, ref off, sizeof(int));
+            if (wasActive) Activate();
+            if (old.IsHandleCreated)
+                Native.DwmSetWindowAttribute(old.Handle, Native.DWMWA_TRANSITIONS_FORCEDISABLED, ref on, sizeof(int));
+            old.Close();
         }
 
         /// <summary>Rebuilds the current page (e.g. after the mode or mate was changed from the tray menu).</summary>
@@ -188,10 +193,12 @@ namespace StandMate.UI
             _sidebar.Controls.Add(new Label
             {
                 Text = "StandMate", Font = _ui.Brand, ForeColor = Theme.Text, AutoSize = true, Location = new Point(_ui.S(20), _ui.S(22)),
+                BackColor = Color.Transparent, // the sidebar's watermark shows behind it
             });
             _sidebar.Controls.Add(new Label
             {
                 Text = "立つ ・ 座る", Font = _ui.Text, ForeColor = Theme.Accent, AutoSize = true, Location = new Point(_ui.S(22), _ui.S(56)),
+                BackColor = Color.Transparent,
             });
 
             int y = _ui.S(104);
@@ -228,8 +235,31 @@ namespace StandMate.UI
                 Font = _ui.Small,
                 Text = _host.StatusText(),
                 UseMnemonic = false,
+                BackColor = Color.Transparent,
             };
             _sidebar.Controls.Add(_status);
+
+            _sidebar.SizeChanged += (s, e) => UpdateSidebarArt();
+            UpdateSidebarArt();
+        }
+
+        /// <summary>
+        /// The sidebar's watermark for the current theme (see <see cref="SidebarArt"/>), at its current size; none for
+        /// themes without one. The page buttons draw it behind themselves.
+        /// </summary>
+        private void UpdateSidebarArt()
+        {
+            if (_sidebar == null || _sidebar.IsDisposed) return;
+            var size = _sidebar.ClientSize;
+            Bitmap art = null;
+            string theme = Theme.Current?.Id ?? ThemeIds.Sakura;
+            if (SidebarArt.Has(theme) && size.Width > 0 && size.Height > 0) art = SidebarArt.Render(theme, size, _ui.Scale);
+            var old = _sidebarArt;
+            _sidebarArt = art;
+            _sidebar.BackgroundImage = art;
+            _sidebar.BackgroundImageLayout = ImageLayout.None;
+            foreach (var b in _nav) { b.BackdropImage = art; b.Invalidate(); }
+            old?.Dispose();
         }
 
         private void StyleNav(RoundButton b, bool selected)
@@ -1346,6 +1376,7 @@ namespace StandMate.UI
             {
                 _statusTimer.Dispose();
                 _tip?.Dispose();
+                _sidebarArt?.Dispose();
                 _ui?.Dispose(); // fonts last, after the controls using them are gone
             }
         }

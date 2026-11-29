@@ -329,6 +329,12 @@ namespace StandMate.UI
         /// <summary>The colour around the rounded corners.</summary>
         public Color Backdrop { get; set; } = Theme.Bg;
 
+        /// <summary>
+        /// Optional: the parent's background picture (e.g. the sidebar's watermark), drawn behind this button at its
+        /// place, so the button shows it around its corners and, for an unselected sidebar item, all over.
+        /// </summary>
+        public Image BackdropImage { get; set; }
+
         /// <summary>A sidebar item rather than a button.</summary>
         public bool Nav { get; set; }
 
@@ -382,10 +388,11 @@ namespace StandMate.UI
         {
             var g = e.Graphics;
             g.Clear(Backdrop);
+            if (BackdropImage != null) g.DrawImageUnscaled(BackdropImage, -Left, -Top);
             Color fill, border, ink;
             if (Nav)
             {
-                fill = _selected ? Theme.Control : _hover ? Theme.ControlHover : Backdrop;
+                fill = _selected ? Theme.Control : _hover ? Theme.ControlHover : BackdropImage != null ? Color.Empty : Backdrop;
                 border = fill;
                 ink = _selected || _hover ? Theme.Text : Theme.Muted;
             }
@@ -409,7 +416,7 @@ namespace StandMate.UI
             if (Nav && _glow > 0) fill = Theme.Blend(fill, Theme.Accent, 0.06f * _glow);
             using (var path = Theme.RoundedRect(r, _ui.S(Ui.Radius)))
             {
-                using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+                if (fill != Color.Empty) using (var b = new SolidBrush(fill)) g.FillPath(b, path); // Empty: the backdrop shows through
                 if (border != fill) using (var pen = new Pen(border)) g.DrawPath(pen, path);
             }
             if (Nav && _glow > 0)
@@ -453,7 +460,22 @@ namespace StandMate.UI
     {
         private static readonly Dictionary<string, int> Offsets = new Dictionary<string, int>();
 
-        public static float EmPixels(Font f) => f.Unit == GraphicsUnit.Pixel ? f.Size : f.SizeInPoints * 96f / 72f;
+        /// <summary>
+        /// The font's em in pixels as GDI draws it. A point-sized font (the menus') is converted at the system DPI,
+        /// as <see cref="Font.Height"/> and GDI do, which isn't 96 when the main screen is scaled.
+        /// </summary>
+        public static float EmPixels(Font f) => f.Unit == GraphicsUnit.Pixel ? f.Size : f.SizeInPoints * SystemDpi / 72f;
+
+        private static float _systemDpi;
+        private static float SystemDpi
+        {
+            get
+            {
+                if (_systemDpi <= 0)
+                    using (var g = Graphics.FromHwnd(IntPtr.Zero)) _systemDpi = g.DpiY;
+                return _systemDpi;
+            }
+        }
 
         public static int CenterOffset(Font f)
         {

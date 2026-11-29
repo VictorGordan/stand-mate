@@ -111,7 +111,7 @@ the text, and the volume of the sound are also adjustable here
 
 ### Themes
 
-Settings › Theme: **Sakura** (pink, the default), **Minty**, **Lavender**, **Sky** or **Amber**. The theme colours the
+Settings › Theme: **Sakura** (pink, the default), **Minty**, **Lavender**, **Sky** or **Lemon**. The theme colours the
 settings window (and its icon in the title bar and taskbar), the popups, the menus and the tray icons. The icon of
 StandMate.exe itself, in Explorer and the Start menu, stays Sakura.
 

@@ -86,4 +86,5 @@ Press buttons by finding them with UI Automation, then sending `BM_CLICK` (`0xF5
   page's `DeskGauge` is vertical, beside the Now/Standing/Sitting rows; the calibration dialog has the same gauge lying
   down (pill track, ranges flush to its border, a dashed height line). Check boxes are a grey box with × (off), an accent box with ○ (on). Menus get
   their look from `DarkMenuRenderer.Style`; the tray menu's Pause/Resume and Settings are icons along its bottom
-  (`MenuIconBar`). Text in boxes is shifted by `TextMetrics.CenterOffset`, because GDI's line box puts it visibly low.
+  (`MenuIconBar`). The sidebar's faint per-theme watermark is `UI/SidebarArt.cs` (vector shapes behind the sidebar's text;
+  Sakura, Minty, Lavender, Sky and Lemon). Text in boxes is shifted by `TextMetrics.CenterOffset`, because GDI's line box puts it visibly low.

@@ -568,10 +568,34 @@ namespace StandMate
                 _settingsForm.Activate();
                 return;
             }
-            _settingsForm = new SettingsForm(this, page);
-            _settingsForm.FormClosed += (s, e) => { _settingsForm = null; TrimSoon(); };
+            _settingsForm = NewSettingsForm(page);
             _settingsForm.Show();
             _settingsForm.Activate();
+        }
+
+        private SettingsForm NewSettingsForm(string page)
+        {
+            var form = new SettingsForm(this, page);
+            form.FormClosed += (s, e) => { if (_settingsForm == s) _settingsForm = null; TrimSoon(); };
+            return form;
+        }
+
+        /// <summary>
+        /// The theme changed while the settings window is open: a new window in the new theme takes its place, on the
+        /// same page and spot, shown only once it's fully drawn, so nothing flickers. (A new window is also what gives
+        /// the taskbar button the new theme's icon.)
+        /// </summary>
+        private void SwapSettingsWindow()
+        {
+            var old = _settingsForm;
+            if (old == null || old.IsDisposed) return;
+            if (!old.Visible || old.WindowState == FormWindowState.Minimized)
+            {
+                old.Close();
+                return;
+            }
+            _settingsForm = NewSettingsForm(old.CurrentPage);
+            _settingsForm.ShowInPlaceOf(old);
         }
 
         private void Quit()
@@ -637,7 +661,8 @@ namespace StandMate
             _icons = new TrayIcons();
             RefreshTray();
             old.Dispose();
-            if (_settingsForm != null && !_settingsForm.IsDisposed) _settingsForm.ThemeChanged();
+            if (_settingsForm != null && !_settingsForm.IsDisposed)
+                Post(SwapSettingsWindow); // after the click that changed it, which a control of the old window is handling
         }
 
         public void SetActiveMate(string id)

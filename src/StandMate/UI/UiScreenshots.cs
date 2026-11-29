@@ -83,6 +83,19 @@ namespace StandMate.UI
                     using (var bmp = Capture(editor)) bmp.Save(Path.Combine(folder, "mate-editor.png"), ImageFormat.Png);
                     editor.Close();
                 }
+            // The theme switch's window swap (off-screen): the new window takes the old one's place and the old one closes.
+            {
+                var before = new SettingsForm(host, "Theme") { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-30000, -30000) };
+                before.Show();
+                Application.DoEvents();
+                var after = new SettingsForm(host, before.CurrentPage) { ShowInTaskbar = false };
+                after.ShowInPlaceOf(before);
+                Application.DoEvents();
+                File.WriteAllText(Path.Combine(folder, "swap.txt"),
+                    $"old closed: {before.IsDisposed}, new visible: {after.Visible}, same place: {after.Location == new Point(-30000, -30000)}, page: {after.CurrentPage}\r\n");
+                after.Close();
+            }
+
             // The calibration dialog: its horizontal gauge matches the Sensor page's vertical one.
             using (var calibrate = new SensorCalibrationForm(host, 1f))
             {

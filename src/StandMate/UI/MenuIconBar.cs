@@ -11,13 +11,12 @@ namespace StandMate.UI
 
     /// <summary>
     /// A row of icon buttons at the bottom of a menu (e.g. Pause and Settings in the tray menu), centred, each with a
-    /// tooltip and a rounded highlight like the menu's items. A click closes the menu, then runs the button's action.
+    /// rounded highlight like the menu's items. A click closes the menu, then runs the button's action.
     /// </summary>
     internal sealed class MenuIconBar : Control
     {
         private readonly ToolStripDropDown _menu;
         private readonly List<(MenuIcon Icon, string Text, Action Action)> _buttons = new List<(MenuIcon, string, Action)>();
-        private readonly ToolTip _tip;
         private readonly float _scale;
         private int _hot = -1, _down = -1;
 
@@ -29,7 +28,6 @@ namespace StandMate.UI
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Theme.Surface;
             Cursor = Cursors.Hand;
-            _tip = new DarkToolTip(Theme.MenuFont, 1f) { InitialDelay = 400 };
             AccessibleRole = AccessibleRole.ToolBar;
         }
 
@@ -83,7 +81,6 @@ namespace StandMate.UI
             int i = IndexAt(e.Location);
             if (i == _hot) return;
             _hot = i;
-            _tip.SetToolTip(this, i >= 0 ? _buttons[i].Text : null);
             Invalidate();
         }
 
@@ -182,12 +179,6 @@ namespace StandMate.UI
                         }
                         break;
                 }
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) _tip.Dispose();
-            base.Dispose(disposing);
         }
     }
 }

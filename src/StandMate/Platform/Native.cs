@@ -20,6 +20,8 @@ namespace StandMate.Platform
         public const int MCI_NOTIFY_SUCCESSFUL = 0x0001;
 
         // ---- DWM (dark title bar, rounded corners) ----
+        public const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
+        public const int DWMWA_CLOAK = 13;
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         public const int DWMWA_BORDER_COLOR = 34;
